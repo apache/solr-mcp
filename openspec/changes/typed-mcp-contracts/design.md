@@ -74,7 +74,7 @@ Each domain maps Solr responses into its records in the service or a static `fro
   - Both tools map from SolrJ's parsed responses, not from raw maps: `get-schema` from `SchemaResponse.getSchemaRepresentation()` (`FieldTypeDefinition`, `AnalyzerDefinition`), `list-fields` from `LukeResponse.getFieldInfo()`, with flag letters decoded by `LukeResponse.FieldInfo.parseFlags`. The server does not re-implement what SolrJ parses. What SolrJ's `FieldInfo` does not carry, Luke's `dynamicBase`, is not in the contract.
 - **collection**:
   - `list-collections` returns `List<Collection>`, with `Collection(name)`. A wrapper record would only exist to satisfy the legacy object-root rule, and these tools publish no schema.
-  - `CollectionMetrics(index, query, caches?, handlers?)` with nested `IndexStats`, `QueryStats`, `CacheStats`, `CacheInfo` (`hitRatio`), `HandlerStats` and `HandlerInfo`.
+  - `CollectionMetrics(index, caches?, handlers?, metricsCore?)` with nested `IndexStats`, `CacheStats`, `CacheInfo` (`hitRatio`), `HandlerStats` and `HandlerInfo`.
   - `HealthStatus(collection, healthy, pingMillis?, numDocs?, reason?)`.
   - `CollectionCreationResult(name, configSet, numShards, replicationFactor)`.
 - **alias**:
