@@ -33,6 +33,7 @@ import org.apache.solr.mcp.server.alias.AliasService;
 import org.apache.solr.mcp.server.cluster.ClusterService;
 import org.apache.solr.mcp.server.collection.CollectionService;
 import org.apache.solr.mcp.server.indexing.IndexingService;
+import org.apache.solr.mcp.server.indexing.UrlIndexingService;
 import org.apache.solr.mcp.server.schema.SchemaService;
 import org.apache.solr.mcp.server.search.SearchService;
 import org.apache.solr.mcp.server.security.McpAuthorities;
@@ -193,6 +194,7 @@ class McpToolRegistrationTest {
 
     // IndexingService
     addToolNames(IndexingService.class, toolNames);
+    addToolNames(UrlIndexingService.class, toolNames);
 
     // CollectionService
     addToolNames(CollectionService.class, toolNames);
@@ -305,6 +307,7 @@ class McpToolRegistrationTest {
           SchemaService.class,
           SearchService.class,
           IndexingService.class,
+          UrlIndexingService.class,
           AliasService.class,
           ClusterService.class);
 
@@ -371,6 +374,9 @@ class McpToolRegistrationTest {
           Map.entry("IndexingService#indexXmlDocuments", McpAuthorities.WRITE),
           Map.entry("IndexingService#indexMarkdownDocuments", McpAuthorities.WRITE),
           Map.entry("IndexingService#indexDataPrompt", McpAuthorities.READ),
+
+          // UrlIndexingService
+          Map.entry("UrlIndexingService#indexUrl", McpAuthorities.WRITE),
 
           // SchemaService
           Map.entry("SchemaService#getSchemaResource", McpAuthorities.READ),

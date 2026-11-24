@@ -39,6 +39,11 @@ src/main/java/org/apache/solr/mcp/server/
 │   ├── IndexingService.java           # MCP tools: JSON, CSV, XML, Markdown
 │   ├── IndexingResult.java            # Indexing tool result
 │   ├── SolrUpdateXml.java             # Rejects anything but an <add> block before XML is forwarded to Solr
+│   ├── UrlIndexingService.java        # MCP tool: index-url
+│   ├── UrlFetcher.java                # Fetches the URL, following redirects within the policy
+│   ├── UrlTargetPolicy.java           # Host allow-list and refused addresses
+│   ├── UrlIndexingProperties.java     # solr.index-url.* settings
+│   ├── TransferStream.java            # The body as it arrives; tells whether all of it did
 │   └── documentcreator/               # Parsers for the formats Solr cannot parse itself
 │       ├── IndexingDocumentCreator.java    # Orchestrator that delegates to format-specific creators
 │       ├── JsonDocumentCreator.java        # JSON document parser (implements SolrDocumentCreator)

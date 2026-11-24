@@ -182,7 +182,7 @@ Every MCP endpoint is gated by one of three independent, non-hierarchical scopes
 | Scope | Authority Checked | Intended Purpose & Coverage |
 |---|---|---|
 | `solr:read` | `SCOPE_solr:read` | All read-only operations: `search`, `list-collections`, `get-collection-stats`, `check-health`, `get-schema`, `list-fields`, `list-aliases`, `get-cluster-status`, `list-configsets`, MCP resources (`solr://collections`, `solr://{collection}/schema`, `solr://{collection}/fields`, `solr://cluster/status`), MCP prompts (`search-collection`, `explore-collections`, `setup-collection`, `index-data`, `view-schema`, `design-schema`), and completions. |
-| `solr:write` | `SCOPE_solr:write` | Document indexing operations: `index-json-documents`, `index-csv-documents`, `index-xml-documents`, and `index-markdown-documents`. |
+| `solr:write` | `SCOPE_solr:write` | Document indexing operations: `index-json-documents`, `index-csv-documents`, `index-xml-documents`, `index-markdown-documents`, and `index-url`. |
 | `solr:admin` | `SCOPE_solr:admin` | Administrative and schema-altering actions: `create-collection`, `create-alias`, `delete-alias`, `add-fields`, and `add-field-types`. |
 
 Tokens lacking the required scope are denied tool execution.
@@ -227,6 +227,13 @@ Tokens lacking the required scope are denied tool execution.
 - `http.security.enabled=false` on a network-reachable deployment.
 - Passing `SOLR_URL` from MCP tool input — it must come from deployer-controlled
   environment.
+- Setting `SOLR_INDEX_URL_ALLOWED_HOSTS=*` on a deployment whose network has
+  internal services you would not expose to every authenticated MCP caller.
+  `index-url` fetches any allow-listed host the server can reach; with `*` that
+  includes loopback and RFC1918 services (link-local addresses and the known
+  AWS, Alibaba Cloud and Azure metadata addresses stay refused; other providers'
+  metadata endpoints are not enumerated). Keep the default GitHub allow-list or
+  add specific hosts.
 
 ## Primary sources
 

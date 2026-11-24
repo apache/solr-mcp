@@ -129,6 +129,7 @@ Six service classes expose MCP tools via `@McpTool`. Prompts (`@McpPrompt`), res
 
 - **SearchService** (`search/`) - `search`: full-text search with filtering, faceting, sorting, pagination
 - **IndexingService** (`indexing/`) - `index-json-documents`, `index-csv-documents`, `index-xml-documents`, `index-markdown-documents`
+- **UrlIndexingService** (`indexing/`) - `index-url`: fetches an allow-listed http(s) URL (GitHub raw content by default, `SOLR_INDEX_URL_ALLOWED_HOSTS`) with no size limit. JSON, CSV and XML stream straight into Solr's update handlers (`IndexingService.sendUncommitted`; JSON via `/update/json/docs`, which flattens nested objects to dotted field names) and are committed only once `TransferStream` confirms the whole body arrived, so their result carries no counts; Markdown is read whole and takes the document path
 - **CollectionService** (`collection/`) - `list-collections`, `get-collection-stats`, `check-health`, `create-collection`; the `solr://collections` resource and every `@McpComplete` handler
 - **AliasService** (`alias/`) - `list-aliases`, `create-alias`, `delete-alias`
 - **SchemaService** (`schema/`) - `get-schema`, `list-fields`, and the additive `add-fields`, `add-field-types`; the `solr://{collection}/schema` and `solr://{collection}/fields` resources
@@ -488,6 +489,8 @@ Environment variables:
 - `HTTP_SECURITY_ENABLED`: HTTP mode is secured by default (`true`); `false` turns off OAuth2
   and the `@PreAuthorize` checks
 - `OAUTH2_ISSUER_URI`: OAuth2 issuer URL (HTTP mode only)
+- `SOLR_INDEX_URL_ALLOWED_HOSTS`: hosts `index-url` may fetch (default `raw.githubusercontent.com,*.githubusercontent.com,github.com`; `*` = any)
+- `SOLR_INDEX_URL_CONNECT_TIMEOUT`, `SOLR_INDEX_URL_READ_TIMEOUT`, `SOLR_INDEX_URL_TOTAL_TIMEOUT`, `SOLR_INDEX_URL_MAX_CONCURRENT_FETCHES`: `index-url` timeouts and concurrency limit (defaults `10s`, `30s`, `5m`, `4`); there is no size limit
 - `OTEL_SAMPLING_PROBABILITY`: trace sampling rate (default `1.0`)
 - `OTEL_TRACES_URL` / `OTEL_METRICS_URL` / `OTEL_LOGS_URL`: OTLP/HTTP endpoints
   (default `http://localhost:4318/v1/{traces,metrics,logs}`). Each is a complete
