@@ -69,11 +69,10 @@ class MethodSecurityEnforcementTest {
   void unauthenticatedCallToSecuredToolIsRejected() {
     assertThrows(
         AuthenticationCredentialsNotFoundException.class,
-        () -> collectionService.listCollections(),
-        """
-        list-collections carries @PreAuthorize("isAuthenticated()") and was called with no \
-        authentication, so method security must reject it. Succeeding means the annotation \
-        is decorative: @EnableMethodSecurity is not in effect for this context.""");
+        () -> collectionService.listCollections().collections(),
+        "list-collections carries @PreAuthorize(\"isAuthenticated()\") and was called with no "
+            + "authentication, so method security must reject it. Succeeding means the annotation "
+            + "is decorative: @EnableMethodSecurity is not in effect for this context.");
   }
 
   /**
@@ -95,12 +94,11 @@ class MethodSecurityEnforcementTest {
   void authenticatedCallToSecuredToolSucceeds() {
     List<String> collections =
         assertDoesNotThrow(
-            () -> collectionService.listCollections(),
-            """
-            list-collections is gated by @PreAuthorize("isAuthenticated()") and was called with an \
-            authenticated principal, so method security must permit it. An AccessDeniedException \
-            here means the gate rejects everyone, not just anonymous callers — the annotation \
-            would be denying valid callers rather than enforcing a boundary.""");
+            () -> collectionService.listCollections().collections(),
+            "list-collections is gated by @PreAuthorize(\"isAuthenticated()\") and was called with an "
+                + "authenticated principal, so method security must permit it. An AccessDeniedException "
+                + "here means the gate rejects everyone, not just anonymous callers — the annotation "
+                + "would be denying valid callers rather than enforcing a boundary.");
 
     assertNotNull(
         collections, "an authorized list-collections call must return a result, not null");
