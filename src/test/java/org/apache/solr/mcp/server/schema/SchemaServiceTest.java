@@ -168,6 +168,9 @@ class SchemaServiceTest {
             List.of(
                 namedList("name", "lowercase"), namedList("name", "stop", "ignoreCase", "true"))));
     SimpleOrderedMap<Object> schema = new SimpleOrderedMap<>();
+    schema.add("name", "test");
+    schema.add("version", 1.7f);
+    schema.add("uniqueKey", "id");
     schema.add("version", 1.7f);
     schema.add("fieldTypes", List.of(type));
     schema.add("fields", List.of());
@@ -198,6 +201,121 @@ class SchemaServiceTest {
             new CollectionSchema.AnalyzerComponent("lowercase", null, Map.of()),
             new CollectionSchema.AnalyzerComponent("stop", null, Map.of("ignoreCase", "true"))),
         analyzer.filters());
+  }
+
+  @Test
+  void getSchema_passesMetaThroughAsAnObject() throws Exception {
+    // SOLR-18674: a schema can describe itself, its fields and its field types for agents. Solr
+    // renders meta as a JSON object, which JsonResponseParser hands SolrJ as a SimpleOrderedMap.
+    // SolrJ 10.1's SchemaResponse drops it, so getSchema reads it from the raw response.
+    SimpleOrderedMap<Object> idMeta = new SimpleOrderedMap<>();
+    idMeta.add("dc:description", "unique document identifier");
+    idMeta.add("ext:system", false);
+    idMeta.add("dc:subject", List.of("key", "required"));
+    SimpleOrderedMap<Object> id = new SimpleOrderedMap<>();
+    id.add("name", "id");
+    id.add("type", "string");
+    id.add("meta", idMeta);
+    SimpleOrderedMap<Object> dynamic = new SimpleOrderedMap<>();
+    dynamic.add("name", "*_s");
+    dynamic.add("type", "string");
+    dynamic.add("meta", namedList("dc:description", "short exact-match strings"));
+    SimpleOrderedMap<Object> type = new SimpleOrderedMap<>();
+    type.add("name", "string");
+    type.add("class", "solr.StrField");
+    type.add("meta", namedList("dc:description", "untokenized text"));
+    SimpleOrderedMap<Object> schema = new SimpleOrderedMap<>();
+    schema.add("name", "test");
+    schema.add("version", 1.7f);
+    schema.add("uniqueKey", "id");
+    schema.add("meta", namedList("dc:title", "Movies", "dc:description", "films and ratings"));
+    schema.add("fieldTypes", List.of(type));
+    schema.add("fields", List.of(id));
+    schema.add("dynamicFields", List.of(dynamic));
+    schema.add("copyFields", List.of());
+    NamedList<Object> response = new NamedList<>();
+    response.add("schema", schema);
+    when(solrClient.request(any(SchemaRequest.class), eq("c"))).thenReturn(response);
+
+    CollectionSchema result = schemaService.getSchema("c");
+
+    assertEquals(
+        Map.of("dc:title", "Movies", "dc:description", "films and ratings"), result.meta());
+    CollectionSchema.Field idField = result.fields().getFirst();
+    assertEquals(
+        Map.of(
+            "dc:description",
+            "unique document identifier",
+            "ext:system",
+            false,
+            "dc:subject",
+            List.of("key", "required")),
+        idField.meta());
+    assertEquals(
+        Map.of("dc:description", "short exact-match strings"),
+        result.dynamicFields().getFirst().meta());
+    CollectionSchema.FieldType stringType = result.fieldTypes().getFirst();
+    assertEquals(Map.of("dc:description", "untokenized text"), stringType.meta());
+    assertEquals(Map.of(), stringType.parameters(), "meta is not a class parameter");
+    assertEquals(
+        "{\"name\":\"id\",\"type\":\"string\",\"meta\":{\"dc:description\":"
+            + "\"unique document identifier\",\"ext:system\":false,\"dc:subject\":[\"key\","
+            + "\"required\"]}}",
+        jsonMapper.writeValueAsString(idField),
+        "meta keeps the schema's key order and value types");
+  }
+
+  @Test
+  void getSchema_asksSolrToIncludeMetadata() throws Exception {
+    // Without includeMetadata=true the Schema API leaves meta out; older Solr ignores it.
+    NamedList<Object> response = new NamedList<>();
+    response.add("schema", minimalSchema(List.of()));
+    when(solrClient.request(any(SchemaRequest.class), eq("c"))).thenReturn(response);
+
+    schemaService.getSchema("c");
+
+    ArgumentCaptor<SchemaRequest> captor = ArgumentCaptor.forClass(SchemaRequest.class);
+    verify(solrClient).request(captor.capture(), eq("c"));
+    assertEquals("true", captor.getValue().getParams().get("includeMetadata"));
+  }
+
+  @Test
+  void getSchema_leavesMetaOutWhenSolrSendsNoneOrSomethingElse() throws Exception {
+    SimpleOrderedMap<Object> none = new SimpleOrderedMap<>();
+    none.add("name", "a");
+    none.add("type", "string");
+    SimpleOrderedMap<Object> empty = new SimpleOrderedMap<>();
+    empty.add("name", "b");
+    empty.add("type", "string");
+    empty.add("meta", Map.of());
+    SimpleOrderedMap<Object> notAnObject = new SimpleOrderedMap<>();
+    notAnObject.add("name", "c");
+    notAnObject.add("type", "string");
+    notAnObject.add("meta", List.of("dc:description", "a flat list"));
+    NamedList<Object> response = new NamedList<>();
+    response.add("schema", minimalSchema(List.of(none, empty, notAnObject)));
+    when(solrClient.request(any(SchemaRequest.class), eq("c"))).thenReturn(response);
+
+    CollectionSchema result = schemaService.getSchema("c");
+
+    assertNull(result.meta());
+    assertFalse(jsonMapper.writeValueAsString(result).contains("\"meta\""));
+    for (CollectionSchema.Field field : result.fields()) {
+      assertNull(field.meta(), field.name());
+    }
+  }
+
+  /** A schema with the entries SolrJ's SchemaResponse needs, and the given fields. */
+  private static SimpleOrderedMap<Object> minimalSchema(List<SimpleOrderedMap<Object>> fields) {
+    SimpleOrderedMap<Object> schema = new SimpleOrderedMap<>();
+    schema.add("name", "test");
+    schema.add("version", 1.7f);
+    schema.add("uniqueKey", "id");
+    schema.add("fields", fields);
+    schema.add("fieldTypes", List.of());
+    schema.add("dynamicFields", List.of());
+    schema.add("copyFields", List.of());
+    return schema;
   }
 
   @Test
@@ -390,6 +508,39 @@ class SchemaServiceTest {
   }
 
   @Test
+  void addFields_sendsMetaToTheSchemaApi() throws Exception {
+    List<CollectionSchema.Field> fields =
+        fields(
+            Map.of(
+                "name",
+                "id",
+                "type",
+                "string",
+                "meta",
+                Map.of("dc:description", "unique document identifier")));
+    when(solrClient.request(any(SolrRequest.class), eq("col"))).thenReturn(new NamedList<>());
+
+    schemaService.addFields("col", fields);
+
+    JsonContent body = capturedBody();
+    assertThat(body)
+        .extractingPath("$['add-field'].meta")
+        .isEqualTo(Map.of("dc:description", "unique document identifier"));
+  }
+
+  @Test
+  void addFields_withoutMeta_sendsNoMetaKey() throws Exception {
+    List<CollectionSchema.Field> fields =
+        fields(Map.of("name", "x", "type", "string", "meta", Map.of()));
+    when(solrClient.request(any(SolrRequest.class), eq("col"))).thenReturn(new NamedList<>());
+
+    schemaService.addFields("col", fields);
+
+    JsonContent body = capturedBody();
+    assertThat(body).extractingPath("$..meta").asArray().isEmpty();
+  }
+
+  @Test
   void addFields_solrThrows_isTranslated() throws Exception {
     when(solrClient.request(any(SolrRequest.class), eq("col")))
         .thenThrow(new SolrServerException("simulated"));
@@ -446,6 +597,62 @@ class SchemaServiceTest {
         .containsExactly("solr.LowerCaseFilterFactory");
     // The contract's names must not reach Solr.
     assertThat(body).extractingPath("$..className").asArray().isEmpty();
+  }
+
+  @Test
+  void addFieldTypes_sendsMetaBesideTheClassNotAsAParameter() throws Exception {
+    List<CollectionSchema.FieldType> types =
+        fieldTypes(
+            Map.of(
+                "name",
+                "string_exact",
+                "className",
+                "solr.StrField",
+                "meta",
+                Map.of("dc:description", "untokenized text", "ext:system", true)));
+    when(solrClient.request(any(SolrRequest.class), eq("col"))).thenReturn(new NamedList<>());
+
+    schemaService.addFieldTypes("col", types);
+
+    JsonContent body = capturedBody();
+    assertThat(body).extractingPath(FIELD_TYPE + ".class").isEqualTo("solr.StrField");
+    assertThat(body)
+        .extractingPath(FIELD_TYPE + ".meta['dc:description']")
+        .isEqualTo("untokenized text");
+    // A boolean stays a boolean.
+    assertThat(body).extractingPath(FIELD_TYPE + ".meta['ext:system']").isEqualTo(true);
+    assertThat(body).extractingPath("$..parameters").asArray().isEmpty();
+  }
+
+  @Test
+  void getSchemaMeta_roundTripsThroughAddFields() throws Exception {
+    SimpleOrderedMap<Object> field = new SimpleOrderedMap<>();
+    field.add("name", "id");
+    field.add("type", "string");
+    field.add("meta", Map.of("dc:description", "unique document identifier"));
+    SimpleOrderedMap<Object> schema = new SimpleOrderedMap<>();
+    schema.add("name", "test");
+    schema.add("version", 1.7f);
+    schema.add("uniqueKey", "id");
+    schema.add("fields", List.of(field));
+    schema.add("fieldTypes", List.of());
+    schema.add("dynamicFields", List.of());
+    schema.add("copyFields", List.of());
+    NamedList<Object> response = new NamedList<>();
+    response.add("schema", schema);
+    when(solrClient.request(any(SchemaRequest.class), eq("src"))).thenReturn(response);
+    when(solrClient.request(any(MultiUpdate.class), eq("col"))).thenReturn(new NamedList<>());
+
+    // What an MCP client sees, sent back as add-fields input.
+    String json = jsonMapper.writeValueAsString(schemaService.getSchema("src").fields());
+    List<CollectionSchema.Field> copied = jsonMapper.readValue(json, new TypeReference<>() {});
+    schemaService.addFields("col", copied);
+
+    assertEquals(schemaService.getSchema("src").fields(), copied);
+    JsonContent body = capturedBody();
+    assertThat(body)
+        .extractingPath("$['add-field'].meta")
+        .isEqualTo(Map.of("dc:description", "unique document identifier"));
   }
 
   @Test
