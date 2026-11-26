@@ -28,6 +28,8 @@ import java.util.TreeMap;
 import org.apache.solr.client.solrj.request.schema.AnalyzerDefinition;
 import org.apache.solr.client.solrj.request.schema.FieldTypeDefinition;
 import org.apache.solr.client.solrj.response.schema.SchemaRepresentation;
+import org.apache.solr.common.util.NamedList;
+import org.apache.solr.common.util.Utils;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.DeserializationFeature;
@@ -38,10 +40,13 @@ import tools.jackson.databind.json.JsonMapper;
  * solr://{collection}/schema} resource.
  *
  * <p>Every record holds only the properties the contract names. An attribute Solr sends that the
- * contract does not name is not passed on, with one exception: the scalar settings of a field type,
- * an analyzer or an analyzer component, such as {@code positionIncrementGap} or {@code
+ * contract does not name is not passed on, with two exceptions: the scalar settings of a field
+ * type, an analyzer or an analyzer component, such as {@code positionIncrementGap} or {@code
  * luceneMatchVersion}, go into its {@code parameters}, because which settings exist depends on the
- * Solr class the user chose.
+ * Solr class the user chose; and the {@code meta} of the schema, a field or a field type, the
+ * key-value descriptions such as {@code dc:description} that a schema attaches for people and
+ * agents (SOLR-18674, Solr 10.2+), is passed on whole, because its keys and values are the schema
+ * author's.
  *
  * <p>{@link Field} and {@link FieldType} report each schema property the schema declares as a
  * {@code Boolean}, and leave out the ones it does not, so a declared {@code false} is kept. The
@@ -55,6 +60,8 @@ import tools.jackson.databind.json.JsonMapper;
  * @param fields the declared fields
  * @param dynamicFields the dynamic-field patterns
  * @param copyFields the copy-field rules
+ * @param meta the schema author's key-value metadata for the schema itself, such as {@code
+ *     dc:title}, when the schema declares any
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record CollectionSchema(
@@ -64,7 +71,8 @@ public record CollectionSchema(
     List<FieldType> fieldTypes,
     List<Field> fields,
     List<Field> dynamicFields,
-    List<CopyField> copyFields) {
+    List<CopyField> copyFields,
+    @Nullable Map<String, Object> meta) {
 
   /** Reads Solr's JSON, dropping the attributes the contract does not name. */
   private static final JsonMapper SOLR_JSON =
@@ -83,6 +91,22 @@ public record CollectionSchema(
    * The contract's key for class-specific settings, which the Schema API sends as top-level keys.
    */
   private static final String PARAMETERS = "parameters";
+
+  /**
+   * The key, in the Schema API and the contract alike, for the key-value metadata of the schema, a
+   * field or a field type (SOLR-18680). Using Solr's own key means a field or field type from
+   * {@code get-schema} goes back through {@code add-fields} or {@code add-field-types} unchanged.
+   */
+  private static final String META = "meta";
+
+  /** The Schema API's keys for the schema and its three named lists. */
+  private static final String SCHEMA = "schema";
+
+  private static final String FIELDS = "fields";
+
+  private static final String DYNAMIC_FIELDS = "dynamicFields";
+
+  private static final String FIELD_TYPES = "fieldTypes";
 
   /** The keys, in the Schema API and the contract alike, for an analyzer's chain. */
   private static final String CHAR_FILTERS = "charFilters";
@@ -125,12 +149,13 @@ public record CollectionSchema(
           "useDocValuesAsStored",
           "large");
 
-  /** Copies the lists so the record cannot change after it is built. */
+  /** Copies the lists and the metadata so the record cannot change after it is built. */
   public CollectionSchema {
     fieldTypes = List.copyOf(fieldTypes);
     fields = List.copyOf(fields);
     dynamicFields = List.copyOf(dynamicFields);
     copyFields = List.copyOf(copyFields);
+    meta = copyMeta(meta);
   }
 
   /**
@@ -139,17 +164,30 @@ public record CollectionSchema(
    * @param schema the schema as SolrJ's {@code SchemaResponse} represents it
    * @return the schema
    */
-  static CollectionSchema fromSolr(SchemaRepresentation schema) {
+  static CollectionSchema fromSolr(
+      SchemaRepresentation schema, @Nullable NamedList<Object> response) {
+    Map<String, Object> typeMeta = metaByName(response, FIELD_TYPES);
+    Map<String, Object> fieldMeta = metaByName(response, FIELDS);
+    Map<String, Object> dynamicFieldMeta = metaByName(response, DYNAMIC_FIELDS);
     return new CollectionSchema(
         schema.getName(),
         schema.getVersion(),
         schema.getUniqueKey(),
-        orEmpty(schema.getFieldTypes()).stream().map(FieldType::fromSolr).toList(),
-        orEmpty(schema.getFields()).stream().map(Field::fromSolr).toList(),
-        orEmpty(schema.getDynamicFields()).stream().map(Field::fromSolr).toList(),
+        orEmpty(schema.getFieldTypes()).stream()
+            .map(definition -> FieldType.fromSolr(definition, typeMeta))
+            .toList(),
+        orEmpty(schema.getFields()).stream()
+            .map(field -> Field.fromSolr(field, fieldMeta))
+            .toList(),
+        orEmpty(schema.getDynamicFields()).stream()
+            .map(field -> Field.fromSolr(field, dynamicFieldMeta))
+            .toList(),
         orEmpty(schema.getCopyFields()).stream()
             .map(copyField -> SOLR_JSON.convertValue(copyField, CopyField.class))
-            .toList());
+            .toList(),
+        response == null
+            ? null
+            : metaFromSolr(Utils.getObjectByPath(response, false, List.of(SCHEMA, META))));
   }
 
   /**
@@ -159,6 +197,8 @@ public record CollectionSchema(
    * @param name the field name, or the pattern for a dynamic field
    * @param type the field type name
    * @param defaultValue the default value, when set
+   * @param meta the schema author's key-value metadata for the field, such as {@code
+   *     dc:description}, when the schema declares any
    */
   @JsonInclude(JsonInclude.Include.NON_NULL)
   public record Field(
@@ -181,10 +221,20 @@ public record CollectionSchema(
       @Nullable Boolean sortMissingFirst,
       @Nullable Boolean sortMissingLast,
       @Nullable Boolean useDocValuesAsStored,
-      @Nullable Boolean large) {
+      @Nullable Boolean large,
+      @Nullable Map<String, Object> meta) {
 
-    static Field fromSolr(Map<String, Object> field) {
-      return SOLR_JSON.convertValue(field, Field.class);
+    /**
+     * Copies the metadata so the record cannot change after it is built. Empty metadata means none.
+     */
+    public Field {
+      meta = copyMeta(meta);
+    }
+
+    static Field fromSolr(Map<String, Object> field, Map<String, Object> metaByName) {
+      Map<String, Object> contract = new LinkedHashMap<>(field);
+      contract.put(META, metaFromSolr(metaByName.get(String.valueOf(field.get(NAME_KEY)))));
+      return SOLR_JSON.convertValue(contract, Field.class);
     }
 
     /** The field as Schema API {@code add-field} attributes. */
@@ -203,6 +253,8 @@ public record CollectionSchema(
    * @param queryAnalyzer the analyzer used when querying, when declared separately
    * @param multiTermAnalyzer the analyzer used for multi-term queries, when declared
    * @param parameters the class-specific settings, such as {@code positionIncrementGap}
+   * @param meta the schema author's key-value metadata for the field type, when the schema declares
+   *     any
    */
   @JsonInclude(JsonInclude.Include.NON_NULL)
   public record FieldType(
@@ -229,7 +281,8 @@ public record CollectionSchema(
       @Nullable Analyzer indexAnalyzer,
       @Nullable Analyzer queryAnalyzer,
       @Nullable Analyzer multiTermAnalyzer,
-      @Nullable Map<String, String> parameters) {
+      @Nullable Map<String, String> parameters,
+      @Nullable Map<String, Object> meta) {
 
     /** The attributes that are not class-specific {@code parameters}. */
     private static final Set<String> NAMED = named();
@@ -239,18 +292,20 @@ public record CollectionSchema(
       named.addAll(ANALYZER_SLOTS);
       named.add(NAME_KEY);
       named.add(CLASS);
+      named.add(META);
       return Set.copyOf(named);
     }
 
     /**
-     * Copies the parameters, ordered by name, so the record cannot change after it is built. A
-     * client may leave them out; that means none.
+     * Copies the parameters, ordered by name, and the metadata, so the record cannot change after
+     * it is built. A client may leave either out; that means none.
      */
     public FieldType {
       parameters = sorted(parameters);
+      meta = copyMeta(meta);
     }
 
-    static FieldType fromSolr(FieldTypeDefinition definition) {
+    static FieldType fromSolr(FieldTypeDefinition definition, Map<String, Object> metaByName) {
       // Collect what the contract names under the contract's keys, then let Jackson build the
       // record, as for Field: the Schema API's "class" becomes className, the analyzers and
       // parameters are mapped first because their own attributes are collected, not dropped.
@@ -268,6 +323,7 @@ public record CollectionSchema(
       putAnalyzer(contract, QUERY_ANALYZER, definition.getQueryAnalyzer());
       putAnalyzer(contract, MULTI_TERM_ANALYZER, definition.getMultiTermAnalyzer());
       contract.put(PARAMETERS, scalarParameters(type, NAMED));
+      contract.put(META, metaFromSolr(metaByName.get(String.valueOf(type.get(NAME_KEY)))));
       return SOLR_JSON.convertValue(contract, FieldType.class);
     }
 
@@ -425,6 +481,49 @@ public record CollectionSchema(
           }
         });
     return parameters;
+  }
+
+  /**
+   * Each entry's raw {@code meta}, by name, from one of the schema's lists ({@code fields}, {@code
+   * dynamicFields} or {@code fieldTypes}) in the response SolrJ keeps. SolrJ 10.1's {@code
+   * SchemaResponse} drops every attribute whose value is a {@code NamedList} or a {@code List}, and
+   * {@code meta} is one of those, so it never reaches {@link SchemaRepresentation}. This is the
+   * only key read from the raw response; everything else comes from SolrJ's parsing. A SolrJ with
+   * SOLR-18681 keeps {@code meta} itself, and this read can go once one is released.
+   */
+  private static Map<String, Object> metaByName(@Nullable NamedList<Object> response, String list) {
+    Map<String, Object> byName = new LinkedHashMap<>();
+    if (response != null
+        && Utils.getObjectByPath(response, false, List.of(SCHEMA, list))
+            instanceof List<?> entries) {
+      for (Object entry : entries) {
+        if (entry instanceof NamedList<?> attributes && attributes.get(META) != null) {
+          byName.put(String.valueOf(attributes.get(NAME_KEY)), attributes.get(META));
+        }
+      }
+    }
+    return byName;
+  }
+
+  /**
+   * Solr's {@code meta} as a map in the schema's order, or {@code null} when there is none or it is
+   * not a JSON object. Solr requires unique keys and sends {@code meta} as an object, which {@code
+   * JsonResponseParser} hands over as a {@code SimpleOrderedMap}. Values are passed on as Solr
+   * sends them, nested ones included.
+   */
+  private static @Nullable Map<String, Object> metaFromSolr(@Nullable Object meta) {
+    if (!(meta instanceof Map<?, ?> object)) {
+      return null;
+    }
+    Map<String, Object> map = new LinkedHashMap<>();
+    object.forEach((key, value) -> map.put(String.valueOf(key), value));
+    return copyMeta(map);
+  }
+
+  private static @Nullable Map<String, Object> copyMeta(@Nullable Map<String, Object> meta) {
+    return meta == null || meta.isEmpty()
+        ? null
+        : Collections.unmodifiableMap(new LinkedHashMap<>(meta));
   }
 
   private static Map<String, String> sorted(@Nullable Map<String, String> parameters) {
