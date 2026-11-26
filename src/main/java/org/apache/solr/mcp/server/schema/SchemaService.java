@@ -30,6 +30,7 @@ import org.apache.solr.client.solrj.request.schema.AnalyzerDefinition;
 import org.apache.solr.client.solrj.request.schema.FieldTypeDefinition;
 import org.apache.solr.client.solrj.request.schema.SchemaRequest;
 import org.apache.solr.client.solrj.response.LukeResponse;
+import org.apache.solr.client.solrj.response.schema.SchemaResponse;
 import org.apache.solr.common.luke.FieldFlag;
 import org.apache.solr.mcp.server.util.PromptNames;
 import org.jspecify.annotations.Nullable;
@@ -257,8 +258,8 @@ public class SchemaService {
           It does not say which fields hold data or which dynamic fields are in use; to \
           choose fields for search, call list-fields instead.""")
   public CollectionSchema getSchema(String collection) throws SolrServerException, IOException {
-    return CollectionSchema.fromSolr(
-        new SchemaRequest().process(solrClient, collection).getSchemaRepresentation());
+    SchemaResponse response = new SchemaRequest().process(solrClient, collection);
+    return CollectionSchema.fromSolr(response.getSchemaRepresentation(), response.getResponse());
   }
 
   /**

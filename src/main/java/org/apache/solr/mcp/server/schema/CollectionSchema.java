@@ -18,6 +18,7 @@ package org.apache.solr.mcp.server.schema;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -28,6 +29,8 @@ import java.util.TreeMap;
 import org.apache.solr.client.solrj.request.schema.AnalyzerDefinition;
 import org.apache.solr.client.solrj.request.schema.FieldTypeDefinition;
 import org.apache.solr.client.solrj.response.schema.SchemaRepresentation;
+import org.apache.solr.common.util.NamedList;
+import org.apache.solr.common.util.Utils;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.DeserializationFeature;
@@ -38,10 +41,12 @@ import tools.jackson.databind.json.JsonMapper;
  * solr://{collection}/schema} resource.
  *
  * <p>Every record holds only the properties the contract names. An attribute Solr sends that the
- * contract does not name is not passed on, with one exception: the scalar settings of a field type,
- * an analyzer or an analyzer component, such as {@code positionIncrementGap} or {@code
+ * contract does not name is not passed on, with two exceptions: the scalar settings of a field
+ * type, an analyzer or an analyzer component, such as {@code positionIncrementGap} or {@code
  * luceneMatchVersion}, go into its {@code parameters}, because which settings exist depends on the
- * Solr class the user chose.
+ * Solr class the user chose; and a field's or field type's {@code metadata}, the key-value
+ * descriptions a schema attaches for people and agents (SOLR-18678), is passed on whole, because
+ * its keys and values are the schema author's.
  *
  * <p>{@link Field} and {@link FieldType} report each schema property the schema declares as a
  * {@code Boolean}, and leave out the ones it does not, so a declared {@code false} is kept. The
@@ -83,6 +88,21 @@ public record CollectionSchema(
    * The contract's key for class-specific settings, which the Schema API sends as top-level keys.
    */
   private static final String PARAMETERS = "parameters";
+
+  /**
+   * The key, in the Schema API and the contract alike, for a field's or field type's key-value
+   * metadata. It follows SOLR-18678, which has not settled the name yet, so it may change.
+   */
+  private static final String METADATA = "metadata";
+
+  /** The Schema API's keys for the schema and its three named lists. */
+  private static final String SCHEMA = "schema";
+
+  private static final String FIELDS = "fields";
+
+  private static final String DYNAMIC_FIELDS = "dynamicFields";
+
+  private static final String FIELD_TYPES = "fieldTypes";
 
   /** The keys, in the Schema API and the contract alike, for an analyzer's chain. */
   private static final String CHAR_FILTERS = "charFilters";
@@ -139,14 +159,24 @@ public record CollectionSchema(
    * @param schema the schema as SolrJ's {@code SchemaResponse} represents it
    * @return the schema
    */
-  static CollectionSchema fromSolr(SchemaRepresentation schema) {
+  static CollectionSchema fromSolr(
+      SchemaRepresentation schema, @Nullable NamedList<Object> response) {
+    Map<String, Object> typeMetadata = metadataByName(response, FIELD_TYPES);
+    Map<String, Object> fieldMetadata = metadataByName(response, FIELDS);
+    Map<String, Object> dynamicFieldMetadata = metadataByName(response, DYNAMIC_FIELDS);
     return new CollectionSchema(
         schema.getName(),
         schema.getVersion(),
         schema.getUniqueKey(),
-        orEmpty(schema.getFieldTypes()).stream().map(FieldType::fromSolr).toList(),
-        orEmpty(schema.getFields()).stream().map(Field::fromSolr).toList(),
-        orEmpty(schema.getDynamicFields()).stream().map(Field::fromSolr).toList(),
+        orEmpty(schema.getFieldTypes()).stream()
+            .map(definition -> FieldType.fromSolr(definition, typeMetadata))
+            .toList(),
+        orEmpty(schema.getFields()).stream()
+            .map(field -> Field.fromSolr(field, fieldMetadata))
+            .toList(),
+        orEmpty(schema.getDynamicFields()).stream()
+            .map(field -> Field.fromSolr(field, dynamicFieldMetadata))
+            .toList(),
         orEmpty(schema.getCopyFields()).stream()
             .map(copyField -> SOLR_JSON.convertValue(copyField, CopyField.class))
             .toList());
@@ -159,6 +189,8 @@ public record CollectionSchema(
    * @param name the field name, or the pattern for a dynamic field
    * @param type the field type name
    * @param defaultValue the default value, when set
+   * @param metadata the schema author's key-value metadata for the field, such as {@code
+   *     dc:description}, when the schema declares any
    */
   @JsonInclude(JsonInclude.Include.NON_NULL)
   public record Field(
@@ -181,10 +213,21 @@ public record CollectionSchema(
       @Nullable Boolean sortMissingFirst,
       @Nullable Boolean sortMissingLast,
       @Nullable Boolean useDocValuesAsStored,
-      @Nullable Boolean large) {
+      @Nullable Boolean large,
+      @Nullable Map<String, Object> metadata) {
 
-    static Field fromSolr(Map<String, Object> field) {
-      return SOLR_JSON.convertValue(field, Field.class);
+    /**
+     * Copies the metadata so the record cannot change after it is built. Empty metadata means none.
+     */
+    public Field {
+      metadata = copyMetadata(metadata);
+    }
+
+    static Field fromSolr(Map<String, Object> field, Map<String, Object> metadataByName) {
+      Map<String, Object> contract = new LinkedHashMap<>(field);
+      contract.put(
+          METADATA, metadataFromSolr(metadataByName.get(String.valueOf(field.get(NAME_KEY)))));
+      return SOLR_JSON.convertValue(contract, Field.class);
     }
 
     /** The field as Schema API {@code add-field} attributes. */
@@ -203,6 +246,8 @@ public record CollectionSchema(
    * @param queryAnalyzer the analyzer used when querying, when declared separately
    * @param multiTermAnalyzer the analyzer used for multi-term queries, when declared
    * @param parameters the class-specific settings, such as {@code positionIncrementGap}
+   * @param metadata the schema author's key-value metadata for the field type, when the schema
+   *     declares any
    */
   @JsonInclude(JsonInclude.Include.NON_NULL)
   public record FieldType(
@@ -229,7 +274,8 @@ public record CollectionSchema(
       @Nullable Analyzer indexAnalyzer,
       @Nullable Analyzer queryAnalyzer,
       @Nullable Analyzer multiTermAnalyzer,
-      @Nullable Map<String, String> parameters) {
+      @Nullable Map<String, String> parameters,
+      @Nullable Map<String, Object> metadata) {
 
     /** The attributes that are not class-specific {@code parameters}. */
     private static final Set<String> NAMED = named();
@@ -239,18 +285,20 @@ public record CollectionSchema(
       named.addAll(ANALYZER_SLOTS);
       named.add(NAME_KEY);
       named.add(CLASS);
+      named.add(METADATA);
       return Set.copyOf(named);
     }
 
     /**
-     * Copies the parameters, ordered by name, so the record cannot change after it is built. A
-     * client may leave them out; that means none.
+     * Copies the parameters, ordered by name, and the metadata, so the record cannot change after
+     * it is built. A client may leave either out; that means none.
      */
     public FieldType {
       parameters = sorted(parameters);
+      metadata = copyMetadata(metadata);
     }
 
-    static FieldType fromSolr(FieldTypeDefinition definition) {
+    static FieldType fromSolr(FieldTypeDefinition definition, Map<String, Object> metadataByName) {
       // Collect what the contract names under the contract's keys, then let Jackson build the
       // record, as for Field: the Schema API's "class" becomes className, the analyzers and
       // parameters are mapped first because their own attributes are collected, not dropped.
@@ -268,6 +316,8 @@ public record CollectionSchema(
       putAnalyzer(contract, QUERY_ANALYZER, definition.getQueryAnalyzer());
       putAnalyzer(contract, MULTI_TERM_ANALYZER, definition.getMultiTermAnalyzer());
       contract.put(PARAMETERS, scalarParameters(type, NAMED));
+      contract.put(
+          METADATA, metadataFromSolr(metadataByName.get(String.valueOf(type.get(NAME_KEY)))));
       return SOLR_JSON.convertValue(contract, FieldType.class);
     }
 
@@ -425,6 +475,70 @@ public record CollectionSchema(
           }
         });
     return parameters;
+  }
+
+  /**
+   * Each entry's raw {@code metadata}, by name, from one of the schema's lists ({@code fields},
+   * {@code dynamicFields} or {@code fieldTypes}) in the response SolrJ keeps. SolrJ's {@code
+   * SchemaResponse} drops every attribute whose value is a {@code NamedList} or a {@code List}, and
+   * SOLR-18678's metadata is one of those, so it never reaches {@link SchemaRepresentation}. This
+   * is the only key read from the raw response; everything else comes from SolrJ's parsing.
+   */
+  private static Map<String, Object> metadataByName(
+      @Nullable NamedList<Object> response, String list) {
+    Map<String, Object> byName = new LinkedHashMap<>();
+    if (response != null
+        && Utils.getObjectByPath(response, false, List.of(SCHEMA, list))
+            instanceof List<?> entries) {
+      for (Object entry : entries) {
+        if (entry instanceof NamedList<?> attributes && attributes.get(METADATA) != null) {
+          byName.put(String.valueOf(attributes.get(NAME_KEY)), attributes.get(METADATA));
+        }
+      }
+    }
+    return byName;
+  }
+
+  /**
+   * Solr's metadata for a field or field type, as a map in the schema's order, or {@code null} when
+   * there is none. SOLR-18678 may send it as a JSON object, or as a NamedList's flat {@code [key,
+   * value, key, value]} array; both become a map. A key the array repeats keeps every value, as a
+   * list. Values are passed on as Solr sends them, nested ones included.
+   */
+  private static @Nullable Map<String, Object> metadataFromSolr(@Nullable Object metadata) {
+    Map<String, Object> map = new LinkedHashMap<>();
+    if (metadata instanceof Map<?, ?> object) {
+      object.forEach((key, value) -> map.put(String.valueOf(key), value));
+    } else if (metadata instanceof List<?> pairs && isFlatNamedList(pairs)) {
+      Map<String, List<@Nullable Object>> values = new LinkedHashMap<>();
+      for (int i = 0; i < pairs.size(); i += 2) {
+        values
+            .computeIfAbsent((String) pairs.get(i), key -> new ArrayList<>())
+            .add(pairs.get(i + 1));
+      }
+      values.forEach((key, all) -> map.put(key, all.size() == 1 ? all.getFirst() : all));
+    }
+    return copyMetadata(map);
+  }
+
+  /** Whether {@code list} is a NamedList rendered flat: an even run of string keys and values. */
+  private static boolean isFlatNamedList(List<?> list) {
+    if (list.size() % 2 != 0) {
+      return false;
+    }
+    for (int i = 0; i < list.size(); i += 2) {
+      if (!(list.get(i) instanceof String)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  private static @Nullable Map<String, Object> copyMetadata(
+      @Nullable Map<String, Object> metadata) {
+    return metadata == null || metadata.isEmpty()
+        ? null
+        : Collections.unmodifiableMap(new LinkedHashMap<>(metadata));
   }
 
   private static Map<String, String> sorted(@Nullable Map<String, String> parameters) {
