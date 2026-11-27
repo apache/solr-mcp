@@ -79,7 +79,7 @@ class ListFieldsIntegrationTest {
   }
 
   @Test
-  void listsDynamicFieldInstancesByName() throws Exception {
+  void listsDynamicFieldInstancesByName() {
     Map<String, IndexedField> fields = fields(ONE_SHARD);
 
     IndexedField genre = fields.get("genre_s");
@@ -89,7 +89,7 @@ class ListFieldsIntegrationTest {
   }
 
   @Test
-  void pointFieldsHaveNoDocCount() throws Exception {
+  void pointFieldsHaveNoDocCount() {
     IndexedField year = fields(ONE_SHARD).get("year_i");
 
     assertNotNull(year, "year_i should be listed");
@@ -100,7 +100,7 @@ class ListFieldsIntegrationTest {
   }
 
   @Test
-  void decodesLukeFlagLettersIntoFieldFlags() throws Exception {
+  void decodesLukeFlagLettersIntoFieldFlags() {
     Map<String, IndexedField> fields = fields(ONE_SHARD);
 
     // _default: *_s is string (indexed, stored, docValues), *_i is pint (no multiValued)
