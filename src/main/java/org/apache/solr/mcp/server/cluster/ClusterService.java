@@ -194,7 +194,7 @@ public class ClusterService {
     } catch (IllegalArgumentException | IllegalStateException _) {
       // SolrCalls' translation of a failed request; SolrCalls has already logged the cause.
       throw ResourceErrors.internalError(CLUSTER_STATUS_RESOURCE_ERROR);
-    } catch (Exception e) {
+    } catch (RuntimeException e) {
       // Fixed text only: Solr and SolrJ failure text can carry internal host names,
       // URLs and paths. The log is the sole record of the cause.
       logger.error("Failed to get the cluster status for the cluster status resource", e);
