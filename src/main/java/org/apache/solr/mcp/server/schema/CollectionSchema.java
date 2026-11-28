@@ -18,7 +18,6 @@ package org.apache.solr.mcp.server.schema;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -26,6 +25,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import org.apache.solr.client.solrj.request.schema.AnalyzerDefinition;
+import org.apache.solr.client.solrj.request.schema.FieldTypeDefinition;
+import org.apache.solr.client.solrj.response.schema.SchemaRepresentation;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.DeserializationFeature;
@@ -132,20 +134,20 @@ public record CollectionSchema(
   }
 
   /**
-   * Builds the schema from the {@code schema} section of a Schema API response.
+   * Builds the schema from SolrJ's parsed Schema API response.
    *
-   * @param schema the section, as SolrJ parses Solr's JSON into maps and lists
+   * @param schema the schema as SolrJ's {@code SchemaResponse} represents it
    * @return the schema
    */
-  static CollectionSchema fromSolr(Map<String, Object> schema) {
+  static CollectionSchema fromSolr(SchemaRepresentation schema) {
     return new CollectionSchema(
-        string(schema, NAME_KEY),
-        schema.get("version") instanceof Number version ? version.floatValue() : null,
-        string(schema, "uniqueKey"),
-        maps(schema.get("fieldTypes")).stream().map(FieldType::fromSolr).toList(),
-        maps(schema.get("fields")).stream().map(Field::fromSolr).toList(),
-        maps(schema.get("dynamicFields")).stream().map(Field::fromSolr).toList(),
-        maps(schema.get("copyFields")).stream()
+        schema.getName(),
+        schema.getVersion(),
+        schema.getUniqueKey(),
+        orEmpty(schema.getFieldTypes()).stream().map(FieldType::fromSolr).toList(),
+        orEmpty(schema.getFields()).stream().map(Field::fromSolr).toList(),
+        orEmpty(schema.getDynamicFields()).stream().map(Field::fromSolr).toList(),
+        orEmpty(schema.getCopyFields()).stream()
             .map(copyField -> SOLR_JSON.convertValue(copyField, CopyField.class))
             .toList());
   }
@@ -248,10 +250,11 @@ public record CollectionSchema(
       parameters = sorted(parameters);
     }
 
-    static FieldType fromSolr(Map<String, Object> type) {
+    static FieldType fromSolr(FieldTypeDefinition definition) {
       // Collect what the contract names under the contract's keys, then let Jackson build the
       // record, as for Field: the Schema API's "class" becomes className, the analyzers and
-      // parameters are parsed first because their own attributes are collected, not dropped.
+      // parameters are mapped first because their own attributes are collected, not dropped.
+      Map<String, Object> type = orEmpty(definition.getAttributes());
       Map<String, Object> contract = new LinkedHashMap<>();
       contract.put(NAME_KEY, type.get(NAME_KEY));
       contract.put(CLASS_NAME, type.get(CLASS));
@@ -260,14 +263,19 @@ public record CollectionSchema(
           contract.put(property, value);
         }
       }
-      for (String slot : ANALYZER_SLOTS) {
-        Analyzer analyzer = Analyzer.fromSolr(type.get(slot));
-        if (analyzer != null) {
-          contract.put(slot, analyzer);
-        }
-      }
+      putAnalyzer(contract, ANALYZER, definition.getAnalyzer());
+      putAnalyzer(contract, INDEX_ANALYZER, definition.getIndexAnalyzer());
+      putAnalyzer(contract, QUERY_ANALYZER, definition.getQueryAnalyzer());
+      putAnalyzer(contract, MULTI_TERM_ANALYZER, definition.getMultiTermAnalyzer());
       contract.put(PARAMETERS, scalarParameters(type, NAMED));
       return SOLR_JSON.convertValue(contract, FieldType.class);
+    }
+
+    private static void putAnalyzer(
+        Map<String, Object> contract, String slot, @Nullable AnalyzerDefinition definition) {
+      if (definition != null) {
+        contract.put(slot, Analyzer.fromSolr(definition));
+      }
     }
 
     /** The field type's own attributes, without its analyzers, as the Schema API names them. */
@@ -314,19 +322,15 @@ public record CollectionSchema(
       parameters = sorted(parameters);
     }
 
-    static @Nullable Analyzer fromSolr(@Nullable Object analyzer) {
-      if (!(analyzer instanceof Map<?, ?> raw)) {
-        return null;
-      }
-      Map<String, Object> map = cast(raw);
+    static Analyzer fromSolr(AnalyzerDefinition definition) {
+      Map<String, Object> attributes = orEmpty(definition.getAttributes());
+      Map<String, Object> tokenizer = definition.getTokenizer();
       return new Analyzer(
-          string(map, CLASS),
-          maps(map.get(CHAR_FILTERS)).stream().map(AnalyzerComponent::fromSolr).toList(),
-          map.get(TOKENIZER) instanceof Map<?, ?> tokenizer
-              ? AnalyzerComponent.fromSolr(cast(tokenizer))
-              : null,
-          maps(map.get(FILTERS)).stream().map(AnalyzerComponent::fromSolr).toList(),
-          scalarParameters(map, NAMED));
+          string(attributes, CLASS),
+          orEmpty(definition.getCharFilters()).stream().map(AnalyzerComponent::fromSolr).toList(),
+          tokenizer == null ? null : AnalyzerComponent.fromSolr(tokenizer),
+          orEmpty(definition.getFilters()).stream().map(AnalyzerComponent::fromSolr).toList(),
+          scalarParameters(attributes, NAMED));
     }
 
     /** This analyzer's own attributes, as the Schema API names them. */
@@ -427,20 +431,11 @@ public record CollectionSchema(
     return parameters == null ? Map.of() : Collections.unmodifiableMap(new TreeMap<>(parameters));
   }
 
-  private static List<Map<String, Object>> maps(@Nullable Object list) {
-    List<Map<String, Object>> maps = new ArrayList<>();
-    if (list instanceof List<?> items) {
-      for (Object item : items) {
-        if (item instanceof Map<?, ?> map) {
-          maps.add(cast(map));
-        }
-      }
-    }
-    return maps;
+  private static <T> List<T> orEmpty(@Nullable List<T> list) {
+    return list == null ? List.of() : list;
   }
 
-  @SuppressWarnings("unchecked")
-  private static Map<String, Object> cast(Map<?, ?> map) {
-    return (Map<String, Object>) map;
+  private static Map<String, Object> orEmpty(@Nullable Map<String, Object> map) {
+    return map == null ? Map.of() : map;
   }
 }

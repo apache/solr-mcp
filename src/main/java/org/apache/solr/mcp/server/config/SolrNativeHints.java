@@ -24,6 +24,7 @@ import org.apache.solr.common.SolrDocument;
 import org.apache.solr.common.SolrDocumentList;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.SolrInputField;
+import org.apache.solr.common.luke.FieldFlag;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
 import org.jspecify.annotations.Nullable;
@@ -75,8 +76,9 @@ class SolrNativeHints implements RuntimeHintsRegistrar {
           "org.apache.solr.mcp.server.schema.CollectionSchema$Analyzer",
           "org.apache.solr.mcp.server.schema.CollectionSchema$AnalyzerComponent",
           "org.apache.solr.mcp.server.schema.CollectionSchema$CopyField",
-          "org.apache.solr.mcp.server.schema.FieldProperty",
-          "org.apache.solr.mcp.server.schema.IndexedField");
+          "org.apache.solr.mcp.server.schema.IndexedField",
+          // Jackson instantiates this @JsonSerialize(contentUsing = ...) serializer reflectively
+          "org.apache.solr.mcp.server.schema.IndexedField$FlagNameSerializer");
 
   @Override
   public void registerHints(RuntimeHints hints, @Nullable ClassLoader classLoader) {
@@ -93,6 +95,9 @@ class SolrNativeHints implements RuntimeHintsRegistrar {
     hints.reflection().registerType(SimpleOrderedMap.class, categories);
     hints.reflection().registerType(SolrDocument.class, categories);
     hints.reflection().registerType(SolrDocumentList.class, categories);
+
+    // SolrJ's Luke flag enum, serialized in list-fields responses
+    hints.reflection().registerType(FieldFlag.class, categories);
 
     // SolrJ input/indexing types
     hints.reflection().registerType(SolrInputDocument.class, categories);

@@ -28,6 +28,7 @@ import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.request.UpdateRequest;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrInputDocument;
+import org.apache.solr.common.luke.FieldFlag;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.mcp.server.TestcontainersConfiguration;
 import org.junit.jupiter.api.BeforeAll;
@@ -78,15 +79,13 @@ class ListFieldsIntegrationTest {
   }
 
   @Test
-  void listsDynamicFieldInstancesWithTheirBase() throws Exception {
+  void listsDynamicFieldInstancesByName() throws Exception {
     Map<String, IndexedField> fields = fields(ONE_SHARD);
 
     IndexedField genre = fields.get("genre_s");
     assertNotNull(genre, "genre_s should be listed: " + fields.keySet());
-    assertEquals("*_s", genre.dynamicBase());
     assertEquals("string", genre.type());
-    assertEquals(2L, genre.docs());
-    assertNull(fields.get("id").dynamicBase(), "id is an explicit field");
+    assertEquals(2, genre.docs());
   }
 
   @Test
@@ -96,13 +95,12 @@ class ListFieldsIntegrationTest {
     assertNotNull(year, "year_i should be listed");
     assertEquals("pint", year.type());
     // Luke cannot count a field without terms: before 9.11/10.1 it leaves docs
-    // out, from 9.11/10.1 it reports 0.
-    Long docs = year.docs();
-    assertTrue(docs == null || docs == 0, "docs: " + docs);
+    // out, from 9.11/10.1 it reports 0; SolrJ reads both as 0.
+    assertEquals(0, year.docs());
   }
 
   @Test
-  void decodesLukeFlagLettersIntoFieldProperties() throws Exception {
+  void decodesLukeFlagLettersIntoFieldFlags() throws Exception {
     Map<String, IndexedField> fields = fields(ONE_SHARD);
 
     // _default: *_s is string (indexed, stored, docValues), *_i is pint (no multiValued)
@@ -110,11 +108,10 @@ class ListFieldsIntegrationTest {
     assertTrue(
         genre
             .flags()
-            .containsAll(
-                Set.of(FieldProperty.indexed, FieldProperty.stored, FieldProperty.docValues)),
+            .containsAll(Set.of(FieldFlag.INDEXED, FieldFlag.STORED, FieldFlag.DOC_VALUES)),
         genre::toString);
-    assertFalse(fields.get("year_i").flags().contains(FieldProperty.multiValued), "" + fields);
-    assertTrue(fields.get("year_i").flags().contains(FieldProperty.docValues), "" + fields);
+    assertFalse(fields.get("year_i").flags().contains(FieldFlag.MULTI_VALUED), "" + fields);
+    assertTrue(fields.get("year_i").flags().contains(FieldFlag.DOC_VALUES), "" + fields);
   }
 
   @Test
@@ -123,8 +120,8 @@ class ListFieldsIntegrationTest {
 
     // Worked out from the server's version, not from the tool's answer.
     if (solrDistributesLuke()) {
-      assertEquals(1L, fields.get("only_a_s").docs(), "" + fields);
-      assertEquals(1L, fields.get("only_b_s").docs(), "" + fields);
+      assertEquals(1, fields.get("only_a_s").docs(), "" + fields);
+      assertEquals(1, fields.get("only_b_s").docs(), "" + fields);
     } else {
       assertNotEquals(
           fields.containsKey("only_a_s"),

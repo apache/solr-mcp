@@ -1190,10 +1190,10 @@ public abstract class McpClientIntegrationTestBase {
         .asArray()
         .contains("id", "title", "platform", "genres", "release_year");
 
-    // Through Spring AI's serialization: Luke's flag letters arrive decoded as the contract's
-    // property names, with neither the letters nor Luke's info legend left over.
+    // Through Spring AI's serialization: Luke's flag letters arrive decoded as SolrJ's FieldFlag
+    // names, with neither the letters nor Luke's info legend left over.
     String id = "$[?(@.name == 'id')]";
-    assertThat(listing).extractingPath(id + ".flags[*]").asArray().contains("indexed", "stored");
+    assertThat(listing).extractingPath(id + ".flags[*]").asArray().contains("INDEXED", "STORED");
     assertThat(listing).extractingPath(id + ".schema").asArray().isEmpty();
   }
 

@@ -24,7 +24,13 @@ import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.apache.solr.client.solrj.response.LukeResponse;
+import org.apache.solr.common.luke.FieldFlag;
 import org.jspecify.annotations.Nullable;
+import tools.jackson.core.JsonGenerator;
+import tools.jackson.databind.SerializationContext;
+import tools.jackson.databind.ValueSerializer;
+import tools.jackson.databind.annotation.JsonSerialize;
 
 /**
  * A field that holds data in a collection, as {@code list-fields} and the {@code
@@ -32,52 +38,65 @@ import org.jspecify.annotations.Nullable;
  *
  * @param name the field name, such as {@code genre_s}
  * @param type the field type name
- * @param flags the properties in effect for the field, decoded from Luke's flag letters
- * @param dynamicBase the dynamic-field pattern the field comes from, such as {@code *_s}
- * @param docs the number of documents with terms in the field, when Luke reports one
+ * @param flags the schema properties in effect for the field, as SolrJ decodes Luke's flag letters
+ * @param docs the number of documents with terms in the field; 0 when Luke does not count them
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record IndexedField(
     String name,
     @Nullable String type,
-    Set<FieldProperty> flags,
-    @Nullable String dynamicBase,
-    @Nullable Long docs) {
+    @JsonSerialize(contentUsing = FlagNameSerializer.class) Set<FieldFlag> flags,
+    int docs) {
 
   /** Copies the flags, in declaration order, so the record cannot change after it is built. */
   public IndexedField {
-    EnumSet<FieldProperty> copy = EnumSet.noneOf(FieldProperty.class);
+    EnumSet<FieldFlag> copy = EnumSet.noneOf(FieldFlag.class);
     copy.addAll(flags);
     flags = Collections.unmodifiableSet(copy);
   }
 
   /**
-   * Builds the listing from the {@code fields} section of a Luke response, ordered by field name.
+   * Builds the listing from SolrJ's parsed Luke fields, ordered by field name.
    *
-   * @param fields the section: field name to Luke's per-field map
+   * @param fields SolrJ's per-field Luke information, or {@code null} when Luke listed none
    * @return the fields, ordered by name
    */
-  static List<IndexedField> fromLuke(Map<String, ?> fields) {
-    List<IndexedField> listed = new ArrayList<>();
-    fields.forEach(
-        (name, raw) -> {
-          if (raw instanceof Map<?, ?> field) {
-            listed.add(fromLuke(name, field));
-          }
-        });
+  static List<IndexedField> fromLuke(@Nullable Map<String, LukeResponse.FieldInfo> fields) {
+    if (fields == null) {
+      return List.of();
+    }
+    List<IndexedField> listed = new ArrayList<>(fields.size());
+    for (LukeResponse.FieldInfo field : fields.values()) {
+      listed.add(fromLuke(field));
+    }
     listed.sort(Comparator.comparing(IndexedField::name));
     return List.copyOf(listed);
   }
 
-  /** One field from Luke's per-field map. */
-  private static IndexedField fromLuke(String name, Map<?, ?> field) {
+  /**
+   * One field. {@link LukeResponse.FieldInfo#getSchemaFlags()} returns the index flags, which the
+   * request turns off, so the schema letters are decoded with SolrJ's own parser.
+   */
+  private static IndexedField fromLuke(LukeResponse.FieldInfo field) {
+    String schema = field.getSchema();
     return new IndexedField(
-        name,
-        field.get("type") instanceof String type ? type : null,
-        field.get("schema") instanceof String letters
-            ? FieldProperty.fromLukeLetters(letters)
-            : EnumSet.noneOf(FieldProperty.class),
-        field.get("dynamicBase") instanceof String base ? base : null,
-        field.get("docs") instanceof Number docs ? docs.longValue() : null);
+        field.getName(),
+        field.getType(),
+        schema == null
+            ? EnumSet.noneOf(FieldFlag.class)
+            : LukeResponse.FieldInfo.parseFlags(schema),
+        field.getDocs());
+  }
+
+  /**
+   * Writes a {@link FieldFlag} by its constant name, such as {@code DOC_VALUES}, the value the
+   * generated output schema lists. Jackson 3 writes enums with {@code toString()} by default, which
+   * for {@code FieldFlag} is Luke's legend text, such as {@code "D - DocValues"}.
+   */
+  public static final class FlagNameSerializer extends ValueSerializer<FieldFlag> {
+    @Override
+    public void serialize(FieldFlag flag, JsonGenerator generator, SerializationContext context) {
+      generator.writeString(flag.name());
+    }
   }
 }

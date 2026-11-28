@@ -163,8 +163,8 @@ it is the path the native tests run.
   with setters, and SolrJ reads them back through getters into `NamedList`s
   before writing the request JSON. They are kept so that a definition
   serialized or logged reflectively still works in native image.
-- **Schema records** — `CollectionSchema` and its nested records, `FieldProperty`
-  and `IndexedField`, returned by `get-schema` and `list-fields` and bound from
+- **Schema records** — `CollectionSchema` and its nested records, and
+  `IndexedField` with its `FlagNameSerializer` and SolrJ's `FieldFlag`, returned by `get-schema` and `list-fields` and bound from
   `add-fields` / `add-field-types` arguments. Like the MCP tool response
   records below, the MCP framework handles them as `Object`, so AOT can't see
   them; they're registered by name in the same list.

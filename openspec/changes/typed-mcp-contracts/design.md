@@ -70,8 +70,8 @@ Each domain maps Solr responses into its records in the service or a static `fro
   - `Field` and `FieldType` declare the spec's properties as `@Nullable Boolean` components, which keeps declared `false` and leaves undeclared properties absent. Remaining field-type attributes go into `parameters: Map<String, String>`. Remaining field attributes are dropped.
   - `parameters` maps are sorted by name, not kept in Solr's order: the Schema API returns attributes in no meaningful order, and a sorted map gives the same JSON for the same schema every time.
   - `parameters`, `charFilters` and `filters` are `@Nullable` components, so a client may leave them out of `add-field-types` input. That makes them optional in the generated schema too. The compact constructors turn an absent value into an empty one, so outputs always include them.
-  - `FieldListing(List<ListedField>)` sorted by name, with `flags: Set<FieldProperty>`.
-  - `FieldProperty` is a server-owned enum whose JSON values are the camelCase schema-attribute names (`indexed`, `docValues`, …). It replaces SolrJ's `FieldFlag` in the contract. `FieldFlags` keeps decoding Luke's flag letters into it.
+  - `list-fields` returns `List<IndexedField(name, type?, flags, docs)>` sorted by name, with `flags: Set<FieldFlag>`, SolrJ's enum, written by constant name (Jackson 3 would write its `toString()`, Luke's legend text).
+  - Both tools map from SolrJ's parsed responses, not from raw maps: `get-schema` from `SchemaResponse.getSchemaRepresentation()` (`FieldTypeDefinition`, `AnalyzerDefinition`), `list-fields` from `LukeResponse.getFieldInfo()`, with flag letters decoded by `LukeResponse.FieldInfo.parseFlags`. The server does not re-implement what SolrJ parses. What SolrJ's `FieldInfo` does not carry, Luke's `dynamicBase`, is not in the contract.
 - **collection**:
   - `list-collections` returns `List<Collection>`, with `Collection(name)`. A wrapper record would only exist to satisfy the legacy object-root rule, and these tools publish no schema.
   - `CollectionMetrics(index, query, caches?, handlers?)` with nested `IndexStats`, `QueryStats`, `CacheStats`, `CacheInfo` (`hitRatio`), `HandlerStats` and `HandlerInfo`.
@@ -110,7 +110,7 @@ Each domain package holds its service and its contract records:
 | `alias/` | `AliasService`, `Alias`, `AliasDeletion` |
 | `collection/` | `CollectionService`, `Collection`, `CollectionMetrics`, `HealthStatus`, `CollectionCreationResult` |
 | `indexing/` | `IndexingService`, `IndexingResult` |
-| `schema/` | `SchemaService`, `CollectionSchema`, `FieldListing`, `FieldProperty`, `SchemaUpdateResult` |
+| `schema/` | `SchemaService`, `CollectionSchema`, `IndexedField`, `SchemaUpdateResult` |
 | `search/` | `SearchService`, `SearchResponse`, `SortClause` |
 
 - There is one top-level public record per file. Records that exist only as part of another are nested inside it.
