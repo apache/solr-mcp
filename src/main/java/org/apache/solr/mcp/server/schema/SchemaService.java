@@ -255,13 +255,14 @@ public class SchemaService {
       name = "get-schema",
       annotations = @McpTool.McpAnnotations(readOnlyHint = true),
       description =
-          "Get the full schema definition of a Solr collection: field types with their "
-              + "analyzers, declared fields, dynamic-field patterns (such as *_s) and copy fields. "
-              + "A property a field does not declare is inherited from its field type; check that "
-              + "type in fieldTypes. "
-              + "Use this before add-fields or add-field-types to see what is already defined. "
-              + "It does not say which fields hold data or which dynamic fields are in use; to "
-              + "choose fields for search, call list-fields instead.",
+          """
+          Get the full schema definition of a Solr collection: field types with their \
+          analyzers, declared fields, dynamic-field patterns (such as *_s) and copy fields. \
+          A property a field does not declare is inherited from its field type; check that \
+          type in fieldTypes. \
+          Use this before add-fields or add-field-types to see what is already defined. \
+          It does not say which fields hold data or which dynamic fields are in use; to \
+          choose fields for search, call list-fields instead.""",
       generateOutputSchema = true)
   public CollectionSchema getSchema(String collection) throws SolrServerException, IOException {
     return CollectionSchema.fromSolr(
@@ -361,17 +362,18 @@ public class SchemaService {
       name = "add-fields",
       annotations = @McpTool.McpAnnotations(destructiveHint = false),
       description =
-          "Add one or more fields to a Solr collection schema. "
-              + "Call get-schema first to inspect existing field configuration before adding. "
-              + "Each field has the shape get-schema reports: required 'name' and 'type', plus "
-              + "optional booleans such as 'stored', 'indexed', 'docValues', 'multiValued', "
-              + "'required' and 'omitNorms', and an optional 'default'. A property left out is "
-              + "inherited from the field type. "
-              + "Example: {\"name\":\"platform\",\"type\":\"string\",\"stored\":true,\"indexed\":true,\"docValues\":true}. "
-              + "Use 'strings' (not 'string') for multi-valued string fields. "
-              + "Note: this only adds new fields; existing fields cannot be modified. "
-              + "Solr's Schema API is transactional — if any command in the batch fails, "
-              + "none are applied. On failure, fix the invalid field(s) and retry the whole batch.",
+          """
+          Add one or more fields to a Solr collection schema. \
+          Call get-schema first to inspect existing field configuration before adding. \
+          Each field has the shape get-schema reports: required 'name' and 'type', plus \
+          optional booleans such as 'stored', 'indexed', 'docValues', 'multiValued', \
+          'required' and 'omitNorms', and an optional 'default'. A property left out is \
+          inherited from the field type. \
+          Example: {"name":"platform","type":"string","stored":true,"indexed":true,"docValues":true}. \
+          Use 'strings' (not 'string') for multi-valued string fields. \
+          Note: this only adds new fields; existing fields cannot be modified. \
+          Solr's Schema API is transactional — if any command in the batch fails, \
+          none are applied. On failure, fix the invalid field(s) and retry the whole batch.""",
       generateOutputSchema = true)
   public SchemaUpdateResult addFields(
       @McpToolParam(description = "Solr collection name") String collection,
@@ -406,24 +408,25 @@ public class SchemaService {
       name = "add-field-types",
       annotations = @McpTool.McpAnnotations(destructiveHint = false),
       description =
-          "Add one or more field types to a Solr collection schema. "
-              + "Call get-schema first to inspect existing field types before adding. "
-              + "Each field type has the shape get-schema reports: required 'name' and 'className', "
-              + "optional 'analyzer' (or 'indexAnalyzer'+'queryAnalyzer'), optional booleans such "
-              + "as 'docValues', and class-specific settings as string 'parameters'. An analyzer "
-              + "has optional 'charFilters', a 'tokenizer' and 'filters', or is a single class "
-              + "such as {\"className\":\"solr.WhitespaceAnalyzer\"}; it may have its own string "
-              + "'parameters' too. Each component has 'name' (Solr's short name) or 'className', "
-              + "plus its own string 'parameters'. "
-              + "Common recipes: "
-              + "(1) case-insensitive exact match: className=solr.TextField with analyzer "
-              + "{tokenizer:{className:solr.KeywordTokenizerFactory}, filters:[{className:solr.LowerCaseFilterFactory}]}; "
-              + "(2) dense vector for semantic search: className=solr.DenseVectorField with parameters "
-              + "vectorDimension, similarityFunction (cosine/dot_product/euclidean), and knnAlgorithm=hnsw; "
-              + "(3) autocomplete: className=solr.TextField with separate indexAnalyzer using EdgeNGramFilterFactory "
-              + "and queryAnalyzer without it. "
-              + "After adding a type, use add-fields to create fields of that type. "
-              + "Solr's Schema API is transactional — if any command in the batch fails, none are applied.",
+          """
+          Add one or more field types to a Solr collection schema. \
+          Call get-schema first to inspect existing field types before adding. \
+          Each field type has the shape get-schema reports: required 'name' and 'className', \
+          optional 'analyzer' (or 'indexAnalyzer'+'queryAnalyzer'), optional booleans such \
+          as 'docValues', and class-specific settings as string 'parameters'. An analyzer \
+          has optional 'charFilters', a 'tokenizer' and 'filters', or is a single class \
+          such as {"className":"solr.WhitespaceAnalyzer"}; it may have its own string \
+          'parameters' too. Each component has 'name' (Solr's short name) or 'className', \
+          plus its own string 'parameters'. \
+          Common recipes: \
+          (1) case-insensitive exact match: className=solr.TextField with analyzer \
+          {tokenizer:{className:solr.KeywordTokenizerFactory}, filters:[{className:solr.LowerCaseFilterFactory}]}; \
+          (2) dense vector for semantic search: className=solr.DenseVectorField with parameters \
+          vectorDimension, similarityFunction (cosine/dot_product/euclidean), and knnAlgorithm=hnsw; \
+          (3) autocomplete: className=solr.TextField with separate indexAnalyzer using EdgeNGramFilterFactory \
+          and queryAnalyzer without it. \
+          After adding a type, use add-fields to create fields of that type. \
+          Solr's Schema API is transactional — if any command in the batch fails, none are applied.""",
       generateOutputSchema = true)
   public SchemaUpdateResult addFieldTypes(
       @McpToolParam(description = "Solr collection name") String collection,
