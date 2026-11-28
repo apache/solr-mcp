@@ -177,9 +177,10 @@ public class SearchService {
 
   /** Follows Solr's reason for a 400 that names no field and no syntax error. */
   static final String BAD_REQUEST_HINT =
-      ". Check query syntax, query fields, filter queries, facet fields, sort clauses, and"
-          + " pagination; call list-fields to verify the field names. Facet only on fields whose"
-          + " flags include DOC_VALUES, and sort only on those that are also not MULTI_VALUED.";
+      """
+      . Check query syntax, query fields, filter queries, facet fields, sort clauses, and \
+      pagination; call list-fields to verify the field names. Facet only on fields whose \
+      flags include DOC_VALUES, and sort only on those that are also not MULTI_VALUED.""";
 
   private static final String RESPONSE_ERROR =
       """
