@@ -138,23 +138,27 @@ public final class SolrCalls {
    * 404 there means the configured URL does not lead to them.
    */
   public static final String ADMIN_API_NOT_FOUND =
-      "Solr answered that its admin API was not found. Ask the operator to check that the"
-          + " configured Solr URL points at the Solr root of a SolrCloud cluster.";
+      """
+      Solr answered that its admin API was not found. Ask the operator to check that the \
+      configured Solr URL points at the Solr root of a SolrCloud cluster.""";
 
   /** Error text for a 401 or 403 from Solr. */
   static final String ACCESS_DENIED =
-      "Solr denied access. Ask the operator to check the configured Solr credentials and the"
-          + " account's permissions.";
+      """
+      Solr denied access. Ask the operator to check the configured Solr credentials and the \
+      account's permissions.""";
 
   /** Error text for a request that timed out. */
   static final String TIMED_OUT =
-      "Solr did not answer in time. Retry later; if it persists, ask the operator to check Solr's"
-          + " load and health.";
+      """
+      Solr did not answer in time. Retry later; if it persists, ask the operator to check Solr's \
+      load and health.""";
 
   /** Error text for any other connection or I/O failure. */
   public static final String UNREACHABLE =
-      "Solr could not be reached. Retry later; if it persists, ask the operator to check that"
-          + " Solr is running and the configured Solr URL.";
+      """
+      Solr could not be reached. Retry later; if it persists, ask the operator to check that \
+      Solr is running and the configured Solr URL.""";
 
   /** Follows Solr's reason for a failure that is not the request's fault. */
   static final String SERVER_ERROR_HINT =

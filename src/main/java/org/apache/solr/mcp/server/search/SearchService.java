@@ -177,9 +177,10 @@ public class SearchService {
 
   /** Follows Solr's reason for a 400 that names no field and no syntax error. */
   static final String BAD_REQUEST_HINT =
-      ". Check query syntax, query fields, filter queries, facet fields, sort clauses, and"
-          + " pagination; call list-fields to verify the field names, and facet and sort only on"
-          + " single-valued fields with D (docValues) in their schema flags.";
+      """
+      . Check query syntax, query fields, filter queries, facet fields, sort clauses, and \
+      pagination; call list-fields to verify the field names, and facet and sort only on \
+      single-valued fields with D (docValues) in their schema flags.""";
 
   private static final String RESPONSE_ERROR =
       """
