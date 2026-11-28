@@ -538,11 +538,12 @@ public class CollectionService {
       name = "get-collection-stats",
       annotations = @McpTool.McpAnnotations(readOnlyHint = true),
       description =
-          "Get index size and performance metrics for a Solr collection: document and segment "
-              + "counts, and query, cache and handler stats. It does not describe fields; use "
-              + "list-fields for the fields that hold data. caches and handlers are omitted"
-              + " when Solr's /admin/metrics API does not provide them for the collection;"
-              + " this is expected and not an error.",
+          """
+          Get index size and performance metrics for a Solr collection: document and segment \
+          counts, and query, cache and handler stats. It does not describe fields; use \
+          list-fields for the fields that hold data. caches and handlers are omitted \
+          when Solr's /admin/metrics API does not provide them for the collection; \
+          this is expected and not an error.""",
       generateOutputSchema = true)
   public CollectionMetrics getCollectionStats(
       @McpToolParam(description = "Solr collection to get stats/metrics for") String collection)
@@ -1009,9 +1010,10 @@ public class CollectionService {
       name = "create-collection",
       annotations = @McpTool.McpAnnotations(destructiveHint = false),
       description =
-          "Create a new Solr collection. By default it gets its own copy of the _default configset,"
-              + " so its schema is independent of other collections. Pass configSet only to share an existing"
-              + " configset. numShards and replicationFactor default to 1.",
+          """
+          Create a new Solr collection. By default it gets its own copy of the _default configset, \
+          so its schema is independent of other collections. Pass configSet only to share an existing \
+          configset. numShards and replicationFactor default to 1.""",
       generateOutputSchema = true)
   public CollectionCreationResult createCollection(
       @McpToolParam(description = "Name of the collection to create") String name,
