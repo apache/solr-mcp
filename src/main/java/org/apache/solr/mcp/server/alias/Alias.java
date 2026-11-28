@@ -30,9 +30,8 @@ import java.util.TreeMap;
  */
 public record Alias(String name, List<String> collections, Map<String, String> properties) {
 
-  /** Copies both collections so the record cannot change after it is built. */
+  /** Orders the properties by key, as {@code list-aliases} reports them. */
   public Alias {
-    collections = List.copyOf(collections);
     properties = Collections.unmodifiableMap(new TreeMap<>(properties));
   }
 }
