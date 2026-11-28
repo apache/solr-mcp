@@ -28,8 +28,8 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 /**
- * Comprehensive test suite for the {@link NamedLists} utility class. Tests all public methods and edge cases for
- * type-safe value extraction from Solr NamedList objects.
+ * Comprehensive test suite for the {@link NamedLists} utility class. Tests all public methods and
+ * edge cases for type-safe value extraction from Solr NamedList objects.
  */
 class NamedListsTest {
 
@@ -156,8 +156,7 @@ class NamedListsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("doubleKey", 123.456789);
 
-    assertThat(NamedLists.getFloat(namedList, "doubleKey"))
-        .isCloseTo(123.456789f, within(0.001f));
+    assertThat(NamedLists.getFloat(namedList, "doubleKey")).isCloseTo(123.456789f, within(0.001f));
   }
 
   @Test
@@ -302,8 +301,7 @@ class NamedListsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("negativeKey", -123.45f);
 
-    assertThat(NamedLists.getFloat(namedList, "negativeKey"))
-        .isCloseTo(-123.45f, within(0.001f));
+    assertThat(NamedLists.getFloat(namedList, "negativeKey")).isCloseTo(-123.45f, within(0.001f));
   }
 
   @Test
