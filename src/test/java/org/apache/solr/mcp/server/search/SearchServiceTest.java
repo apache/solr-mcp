@@ -426,8 +426,9 @@ class SearchServiceTest {
             new RemoteSolrException(
                 SOLR_HOST,
                 400,
-                "Expected mime type in [application/json, text/plain] but got text/html."
-                    + " <html><body>URI: /solr/test_collection/select</body></html>",
+                """
+                Expected mime type in [application/json, text/plain] but got text/html. \
+                <html><body>URI: /solr/test_collection/select</body></html>""",
                 null));
     IllegalArgumentException e =
         assertThrows(
