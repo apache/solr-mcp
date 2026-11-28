@@ -125,8 +125,10 @@ class SolrNativeHintsTest {
             "org.apache.solr.mcp.server.schema.CollectionSchema$Analyzer",
             "org.apache.solr.mcp.server.schema.CollectionSchema$AnalyzerComponent",
             "org.apache.solr.mcp.server.schema.CollectionSchema$CopyField",
-            "org.apache.solr.mcp.server.schema.FieldProperty",
-            "org.apache.solr.mcp.server.schema.IndexedField")) {
+            "org.apache.solr.common.luke.FieldFlag",
+            "org.apache.solr.mcp.server.schema.IndexedField",
+            // Jackson instantiates this @JsonSerialize(contentUsing = ...) serializer reflectively
+            "org.apache.solr.mcp.server.schema.IndexedField$FlagNameSerializer")) {
       assertTrue(
           RuntimeHintsPredicates.reflection()
               .onType(TypeReference.of(record))
