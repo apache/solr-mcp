@@ -45,7 +45,7 @@ To turn authentication **off** for local development, set `HTTP_SECURITY_ENABLED
 The server validates the token's `aud` claim against its **resource URI**, which it derives from the URL the client calls &mdash; scheme, host and port plus `/mcp`. For a local trial that is `http://localhost:8080/mcp`; for a deployed server it is the public URL. Read it from a running server:
 
 ```bash
-curl -s http://localhost:8080/.well-known/oauth-protected-resource | jq -r .resource
+curl -s http://localhost:8080/.well-known/oauth-protected-resource/mcp | jq -r .resource
 # http://localhost:8080/mcp
 ```
 
@@ -186,8 +186,8 @@ curl -s -X POST http://localhost:8080/mcp \
     -H "Authorization: Bearer $TOKEN" \
     -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
     -d '{"jsonrpc":"2.0","method":"tools/call","id":1,"params":{"name":"list-collections","arguments":{}}}'
-# with the header:    {"content":[{"type":"text","text":"[\"books\",\"films\"]"}],"isError":false}
-# without the header: {"content":[{"type":"text","text":"Access Denied"}],"isError":true}
+# with the header:    {"content":[{"type":"text","text":"[{\"name\":\"books\"},{\"name\":\"films\"}]"}],"isError":false}
+# without the header: {"content":[{"type":"text","text":"Access Denied\nAccess Denied"}],"isError":true}
 ```
 
 ***
