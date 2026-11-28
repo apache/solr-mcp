@@ -57,8 +57,9 @@ public class ClusterService {
 
   /** The fixed error text of a failed read of the {@code solr://cluster/status} resource. */
   static final String CLUSTER_STATUS_RESOURCE_ERROR =
-      "Failed to read the Solr cluster status. Retry later; if it persists,"
-          + " ask the operator to check Solr availability and the server logs.";
+      """
+      Failed to read the Solr cluster status. Retry later; if it persists, \
+      ask the operator to check Solr availability and the server logs.""";
 
   /** Leads the error text of a failed {@code get-cluster-status}. */
   static final String CLUSTER_STATUS_FAILED = "Getting the cluster status failed";
@@ -108,12 +109,13 @@ public class ClusterService {
       name = "get-cluster-status",
       annotations = @McpTool.McpAnnotations(readOnlyHint = true, idempotentHint = true),
       description =
-          "Cluster-wide view from Solr's CLUSTERSTATUS: liveNodes, then each collection's shards"
-              + " and replicas with their state, leader and nodeName. Call this first when"
-              + " something is wrong. A replica is healthy only when its state is active, and a"
-              + " shard needs an active replica with leader true; leader can stay true on a"
-              + " replica that is down. Before Solr 10.1, health can read GREEN while a replica in"
-              + " the same response is down (SOLR-17820), so judge by replica state, not health.",
+          """
+          Cluster-wide view from Solr's CLUSTERSTATUS: liveNodes, then each collection's shards \
+          and replicas with their state, leader and nodeName. Call this first when \
+          something is wrong. A replica is healthy only when its state is active, and a \
+          shard needs an active replica with leader true; leader can stay true on a \
+          replica that is down. Before Solr 10.1, health can read GREEN while a replica in \
+          the same response is down (SOLR-17820), so judge by replica state, not health.""",
       generateOutputSchema = true)
   public ClusterStatus getClusterStatus(
       @McpToolParam(
@@ -149,9 +151,10 @@ public class ClusterService {
       name = "list-configsets",
       annotations = @McpTool.McpAnnotations(readOnlyHint = true, idempotentHint = true),
       description =
-          "List the configsets in the cluster. Names ending in .AUTOCREATED are private copies,"
-              + " each owned by one collection. Pass any other name as configSet to"
-              + " create-collection to share it.")
+          """
+          List the configsets in the cluster. Names ending in .AUTOCREATED are private copies, \
+          each owned by one collection. Pass any other name as configSet to \
+          create-collection to share it.""")
   public List<ConfigSet> listConfigSets() {
     ConfigSetAdminResponse.List response =
         SolrCalls.call(
