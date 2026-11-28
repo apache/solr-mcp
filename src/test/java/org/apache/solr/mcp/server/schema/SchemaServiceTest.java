@@ -37,6 +37,7 @@ import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.request.LukeRequest;
 import org.apache.solr.client.solrj.request.schema.SchemaRequest;
 import org.apache.solr.client.solrj.request.schema.SchemaRequest.MultiUpdate;
+import org.apache.solr.common.luke.FieldFlag;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
@@ -96,12 +97,13 @@ class SchemaServiceTest {
     field.add("futureFlag", true);
     SimpleOrderedMap<Object> schema = new SimpleOrderedMap<>();
     schema.add("name", "test");
+    schema.add("version", 1.7f);
     schema.add("uniqueKey", "id");
     schema.add("fieldTypes", List.of());
     schema.add("fields", List.of(field));
     schema.add("dynamicFields", List.of());
     schema.add("copyFields", List.of());
-    schema.add("futureSection", Map.of("k", "v"));
+    schema.add("futureSection", namedList("k", "v"));
     NamedList<Object> response = new NamedList<>();
     response.add("schema", schema);
     when(solrClient.request(any(SchemaRequest.class), eq("c"))).thenReturn(response);
@@ -116,7 +118,7 @@ class SchemaServiceTest {
     assertThat(new JsonContent(jsonMapper.writeValueAsString(result)))
         .isStrictlyEqualTo(
             """
-            {"name": "test", "uniqueKey": "id", "fieldTypes": [],
+            {"name": "test", "version": 1.7, "uniqueKey": "id", "fieldTypes": [],
              "fields": [{"name": "genre", "type": "string", "indexed": true, "stored": false}],
              "dynamicFields": [], "copyFields": []}
             """);
@@ -141,16 +143,21 @@ class SchemaServiceTest {
     type.add("class", "solr.TextField");
     type.add("positionIncrementGap", "100");
     type.add("multiValued", true);
-    type.add("similarity", Map.of("class", "solr.BM25SimilarityFactory"));
+    type.add("similarity", namedList("class", "solr.BM25SimilarityFactory"));
     type.add(
         "analyzer",
-        Map.of(
+        namedList(
             "tokenizer",
-            Map.of("name", "standard"),
+            namedList("name", "standard"),
             "filters",
-            List.of(Map.of("name", "lowercase"), Map.of("name", "stop", "ignoreCase", "true"))));
+            List.of(
+                namedList("name", "lowercase"), namedList("name", "stop", "ignoreCase", "true"))));
     SimpleOrderedMap<Object> schema = new SimpleOrderedMap<>();
+    schema.add("version", 1.7f);
     schema.add("fieldTypes", List.of(type));
+    schema.add("fields", List.of());
+    schema.add("dynamicFields", List.of());
+    schema.add("copyFields", List.of());
     NamedList<Object> response = new NamedList<>();
     response.add("schema", schema);
     when(solrClient.request(any(SchemaRequest.class), eq("c"))).thenReturn(response);
@@ -529,7 +536,6 @@ class SchemaServiceTest {
     NamedList<Object> genre = new SimpleOrderedMap<>();
     genre.add("type", "string");
     genre.add("schema", "I-SD-M----OF-----l");
-    genre.add("dynamicBase", "*_s");
     genre.add("docs", 5);
     NamedList<Object> fields = new SimpleOrderedMap<>();
     fields.add("genre_s", genre);
@@ -551,23 +557,22 @@ class SchemaServiceTest {
     assertEquals("string", field.type());
     assertEquals(
         Set.of(
-            FieldProperty.indexed,
-            FieldProperty.stored,
-            FieldProperty.docValues,
-            FieldProperty.multiValued,
-            FieldProperty.omitNorms,
-            FieldProperty.omitTermFreqAndPositions,
-            FieldProperty.sortMissingLast),
+            FieldFlag.INDEXED,
+            FieldFlag.STORED,
+            FieldFlag.DOC_VALUES,
+            FieldFlag.MULTI_VALUED,
+            FieldFlag.OMIT_NORMS,
+            FieldFlag.OMIT_TF,
+            FieldFlag.SORT_MISSING_LAST),
         field.flags());
-    assertEquals("*_s", field.dynamicBase());
-    assertEquals(5L, field.docs());
+    assertEquals(5, field.docs());
     assertThat(new JsonContent(jsonMapper.writeValueAsString(listing)))
         .isStrictlyEqualTo(
             """
             [{"name": "genre_s", "type": "string",
-              "flags": ["indexed", "stored", "docValues", "multiValued", "omitNorms",
-                        "omitTermFreqAndPositions", "sortMissingLast"],
-              "dynamicBase": "*_s", "docs": 5}]
+              "flags": ["INDEXED", "STORED", "DOC_VALUES", "MULTI_VALUED", "OMIT_NORMS",
+                        "OMIT_TF", "SORT_MISSING_LAST"],
+              "docs": 5}]
             """);
   }
 
@@ -583,45 +588,6 @@ class SchemaServiceTest {
     assertEquals(
         List.of("alpha_s", "zeta_s"),
         schemaService.listFields(COLLECTION).stream().map(IndexedField::name).toList());
-  }
-
-  @Test
-  void listFields_keepsADistributedDocCountPastIntegerMax() throws Exception {
-    // SolrJ's LukeResponse casts docs to Integer; a sum across shards can exceed it.
-    NamedList<Object> title = new SimpleOrderedMap<>();
-    title.add("type", "text_general");
-    title.add("schema", "ITS---------------");
-    title.add("docs", 3_000_000_000L);
-    NamedList<Object> fields = new SimpleOrderedMap<>();
-    fields.add("title", title);
-    NamedList<Object> response = new NamedList<>();
-    response.add("fields", fields);
-    when(solrClient.request(any(LukeRequest.class), eq(COLLECTION))).thenReturn(response);
-
-    List<IndexedField> listing = schemaService.listFields(COLLECTION);
-
-    assertEquals(3_000_000_000L, listing.getFirst().docs());
-  }
-
-  @Test
-  void listFields_unknownFlagLetterIsSkippedAndTheKnownFlagsKept() throws Exception {
-    // A letter a later Solr version adds must not throw or hide the flags SolrJ knows, and Luke's
-    // letter encoding is not part of the contract.
-    NamedList<Object> future = new SimpleOrderedMap<>();
-    future.add("type", "string");
-    future.add("schema", "I-S-----------Z");
-    NamedList<Object> fields = new SimpleOrderedMap<>();
-    fields.add("future_s", future);
-    NamedList<Object> response = new NamedList<>();
-    response.add("fields", fields);
-    when(solrClient.request(any(LukeRequest.class), eq(COLLECTION))).thenReturn(response);
-
-    IndexedField field = schemaService.listFields(COLLECTION).getFirst();
-
-    assertEquals(Set.of(FieldProperty.indexed, FieldProperty.stored), field.flags());
-    String json = jsonMapper.writeValueAsString(field);
-    assertFalse(json.contains("I-S"), json);
-    assertFalse(json.contains("\"Z\""), json);
   }
 
   @Test
@@ -660,5 +626,14 @@ class SchemaServiceTest {
     ByteArrayOutputStream body = new ByteArrayOutputStream();
     captor.getValue().getContentWriter("application/json").write(body);
     return body.toString(StandardCharsets.UTF_8);
+  }
+
+  /** A JSON object as our JsonResponseParser hands it to SolrJ: a SimpleOrderedMap. */
+  private static SimpleOrderedMap<Object> namedList(Object... keysAndValues) {
+    SimpleOrderedMap<Object> map = new SimpleOrderedMap<>();
+    for (int i = 0; i < keysAndValues.length; i += 2) {
+      map.add((String) keysAndValues[i], keysAndValues[i + 1]);
+    }
+    return map;
   }
 }

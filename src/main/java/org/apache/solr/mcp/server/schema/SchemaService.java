@@ -29,7 +29,8 @@ import org.apache.solr.client.solrj.request.LukeRequest;
 import org.apache.solr.client.solrj.request.schema.AnalyzerDefinition;
 import org.apache.solr.client.solrj.request.schema.FieldTypeDefinition;
 import org.apache.solr.client.solrj.request.schema.SchemaRequest;
-import org.apache.solr.common.util.NamedList;
+import org.apache.solr.client.solrj.response.LukeResponse;
+import org.apache.solr.common.luke.FieldFlag;
 import org.apache.solr.mcp.server.util.PromptNames;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -118,9 +119,6 @@ public class SchemaService {
 
   private static final Logger logger = LoggerFactory.getLogger(SchemaService.class);
 
-  /** The section of a Schema API response that holds the schema. */
-  private static final String SCHEMA_SECTION = "schema";
-
   static final String SCHEMA_RESOURCE_ERROR =
       """
       Failed to retrieve the schema. Hint: call list-collections to check \
@@ -130,9 +128,6 @@ public class SchemaService {
       """
       Failed to list the fields. Hint: call list-collections to check \
       the collection name; if it persists, ask the operator to check the server logs.""";
-
-  /** The section of a Luke response that lists the fields, one entry per field in the index. */
-  private static final String LUKE_FIELDS_SECTION = "fields";
 
   /** SolrJ client for communicating with Solr server */
   private final SolrClient solrClient;
@@ -261,14 +256,8 @@ public class SchemaService {
               + "It does not say which fields hold data or which dynamic fields are in use; to "
               + "choose fields for search, call list-fields instead.")
   public CollectionSchema getSchema(String collection) throws SolrServerException, IOException {
-    // request(), not schemaRequest.process(): process() parses into SolrJ's SchemaRepresentation,
-    // whose FieldTypeDefinition nests each type's properties under "attributes" and serializes
-    // every unset analyzer slot as null. The Schema API's own JSON objects arrive as
-    // SimpleOrderedMap, a java.util.Map, which CollectionSchema.fromSolr maps into the contract.
-    NamedList<Object> response = solrClient.request(new SchemaRequest(), collection);
-    @SuppressWarnings("unchecked")
-    Map<String, Object> schema = (Map<String, Object>) response.get(SCHEMA_SECTION);
-    return CollectionSchema.fromSolr(schema);
+    return CollectionSchema.fromSolr(
+        new SchemaRequest().process(solrClient, collection).getSchemaRepresentation());
   }
 
   /**
@@ -304,10 +293,11 @@ public class SchemaService {
    *
    * <p>Unlike {@link #getSchema(String)}, Luke reports the dynamic-field instances in the index
    * ({@code genre_s}, not just {@code *_s}) and, per field, how many documents have terms in it.
-   * Each field's {@code schema} flag letters are decoded into {@link FieldProperty} values, so
-   * Luke's letter encoding and its {@code info} legend stay out of the result. The {@code index}
-   * section is left out too: {@code get-collection-stats} reports index statistics, and its {@code
-   * directory} entry names a path on the Solr host.
+   * SolrJ's {@link LukeResponse} parses the response, and each field's {@code schema} flag letters
+   * are decoded into SolrJ's {@link FieldFlag} values, so Luke's letter encoding and its {@code
+   * info} legend stay out of the result. The {@code index} section is left out too: {@code
+   * get-collection-stats} reports index statistics, and its {@code directory} entry names a path on
+   * the Solr host.
    *
    * <p>One collection-level request is made. Solr 9.11 and 10.1 distribute it across shards in
    * SolrCloud (SOLR-8127); older versions answer from one core, which the tool description tells
@@ -326,16 +316,14 @@ public class SchemaService {
       annotations = @McpTool.McpAnnotations(readOnlyHint = true),
       description =
           "List the fields that hold data in a collection, from Solr's Luke handler: per field its"
-              + " type, flags (indexed, stored, docValues, multiValued, ...), dynamicBase for a"
-              + " dynamic-field instance (genre_s, not *_s), and docs, the number of documents with"
-              + " terms in the field (deleted documents count until their segments merge). Facet"
-              + " only on fields with docValues, and sort only on ones without multiValued. Use"
-              + " this before"
-              + " search to decide which fields go in q, fq, facets and sorts. Unlike get-schema it"
+              + " type, flags (INDEXED, STORED, DOC_VALUES, MULTI_VALUED, ...), and docs, the number"
+              + " of documents with terms in the field (deleted documents count until their"
+              + " segments merge). Dynamic-field instances are listed by name (genre_s, not *_s)."
+              + " Facet only on fields with DOC_VALUES, and sort only on ones without MULTI_VALUED."
+              + " Use this before search to decide which fields go in q, fq, facets and sorts. Unlike get-schema it"
               + " shows no analyzers or field-type definitions; use get-schema before changing the"
               + " schema. Numeric and date point fields and docValues-only fields have no terms, so"
-              + " their docs is missing, or 0 on Solr 9.11+ and 10.1+: that means not counted, not"
-              + " empty. Before Solr 9.11 and 10.1, a collection with more than one shard lists the"
+              + " their docs is 0: that means not counted, not empty. Before Solr 9.11 and 10.1, a collection with more than one shard lists the"
               + " fields and counts of one shard only.")
   public List<IndexedField> listFields(
       @McpToolParam(description = "Solr collection name") String collection)
@@ -345,14 +333,7 @@ public class SchemaService {
     LukeRequest lukeRequest = new LukeRequest();
     lukeRequest.setNumTerms(0);
     lukeRequest.setIncludeIndexFieldFlags(false);
-    // request(), not lukeRequest.process(): process() also builds SolrJ's typed LukeResponse,
-    // which casts each field's docs to Integer and fails on a distributed sum past 2^31 (a Long),
-    // and drops dynamicBase. Luke's JSON objects arrive as SimpleOrderedMap, a java.util.Map,
-    // which IndexedField.fromLuke maps into the contract.
-    NamedList<Object> response = solrClient.request(lukeRequest, collection);
-    return response.get(LUKE_FIELDS_SECTION) instanceof Map<?, ?> fields
-        ? IndexedField.fromLuke(castFields(fields))
-        : List.of();
+    return IndexedField.fromLuke(lukeRequest.process(solrClient, collection).getFieldInfo());
   }
 
   /**
@@ -493,11 +474,6 @@ public class SchemaService {
           analyzer.filterList().stream().map(CollectionSchema.AnalyzerComponent::toSolr).toList());
     }
     return definition;
-  }
-
-  @SuppressWarnings("unchecked")
-  private static Map<String, ?> castFields(Map<?, ?> fields) {
-    return (Map<String, ?>) fields;
   }
 
   private static void requireCollection(String collection) {
