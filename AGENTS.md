@@ -231,7 +231,7 @@ buildpacks (`bootBuildImage -Pnative`). Key configuration:
     `CollectionCreationResult`, `HealthStatus` and its `Reason`, `CollectionMetrics` and its
     nested stats records, `SearchResponse`, `SortClause`,
     `SchemaUpdateResult`, `CollectionSchema` and its nested records, `IndexedField` and
-    `FieldProperty`
+    its `FlagNameSerializer`, and SolrJ's `FieldFlag` enum (serialized in `list-fields`)
   - **Spring AI**: `org.springframework.ai.mcp.annotation.context.DefaultMetaProvider`,
     which `MetaUtils` instantiates reflectively
   - **Resources**: `logback-spring.xml` (see Logging Architecture), and SolrJ's
