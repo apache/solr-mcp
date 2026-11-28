@@ -749,8 +749,12 @@ class IndexingServiceIntegrationTest {
             COLLECTION_NAME,
             """
 				<add>
-				  <doc><field name="id">xml-001</field><field name="title">Gamma</field>
-				       <field name="genres">Sci-Fi</field><field name="genres">Drama</field></doc>
+				  <doc>
+				    <field name="id">xml-001</field>
+				    <field name="title">Gamma</field>
+				    <field name="genres">Sci-Fi</field>
+				    <field name="genres">Drama</field>
+				  </doc>
 				</add>
 				""");
 
