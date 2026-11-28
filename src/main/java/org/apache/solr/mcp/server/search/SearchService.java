@@ -188,21 +188,24 @@ public class SearchService {
    * Failure for a collection whose schema declares no uniqueKey, which only standalone Solr allows.
    */
   static final String NO_UNIQUE_KEY_ERROR =
-      "Search failed: the collection's schema has no unique key, so its documents cannot be"
-          + " identified.";
+      """
+      Search failed: the collection's schema has no unique key, so its documents cannot be \
+      identified.""";
 
   /**
    * Failure for a hit without the remembered uniqueKey: the collection was deleted and created
    * again with another schema since the key was read.
    */
   static final String SCHEMA_CHANGED_ERROR =
-      "Search failed: the collection's schema changed since its unique key was read; retry the"
-          + " search.";
+      """
+      Search failed: the collection's schema changed since its unique key was read; retry the \
+      search.""";
 
   /** Rejection for a {@code fields} entry such as {@code id:name_s} when {@code id} is the key. */
   static final String RENAME_TO_UNIQUE_KEY_ERROR =
-      "Search failed: fields cannot rename another field to the unique key, which each hit"
-          + " already reports as id. Choose another name for the renamed field.";
+      """
+      Search failed: fields cannot rename another field to the unique key, which each hit \
+      already reports as id. Choose another name for the renamed field.""";
 
   /**
    * The field Solr fills with each document's relevance score when {@code fl} asks for it. It is
@@ -404,9 +407,10 @@ public class SearchService {
           @Nullable Integer rows,
       @McpToolParam(
               description =
-                  "Solr fl parameter: fields to return, e.g. [\"name\", \"year\"]. score and the"
-                      + " uniqueKey (returned as each hit's id) are always included. If none"
-                      + " specified, all stored fields are returned. Blank entries are ignored",
+                  """
+                  Solr fl parameter: fields to return, e.g. ["name", "year"]. score and the \
+                  uniqueKey (returned as each hit's id) are always included. If none \
+                  specified, all stored fields are returned. Blank entries are ignored""",
               required = false)
           @Nullable List<String> fields,
       @McpToolParam(
