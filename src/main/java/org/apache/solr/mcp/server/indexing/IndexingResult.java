@@ -81,8 +81,9 @@ public record IndexingResult(
         || fieldNames != null
         || fieldCount != null) {
       throw new IllegalArgumentException(
-          "documentsSubmitted, documentsIndexed, fieldNames and fieldCount must all be present"
-              + " or all be absent");
+          """
+          documentsSubmitted, documentsIndexed, fieldNames and fieldCount must all be present \
+          or all be absent""");
     }
   }
 
