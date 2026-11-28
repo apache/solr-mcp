@@ -253,10 +253,11 @@ public class IndexingService {
       name = "index-csv-documents",
       annotations = @McpTool.McpAnnotations(idempotentHint = true),
       description =
-          "Index documents from CSV string into Solr collection via Solr's CSV handler. The first row"
-              + " is the header and its column names are used as the field names, as given; repeat a column name"
-              + " to make that field multi-valued; empty cells are skipped. Solr accepts or rejects the"
-              + " payload as a whole and reports no document count",
+          """
+          Index documents from CSV string into Solr collection via Solr's CSV handler. The first row \
+          is the header and its column names are used as the field names, as given; repeat a column name \
+          to make that field multi-valued; empty cells are skipped. Solr accepts or rejects the \
+          payload as a whole and reports no document count""",
       generateOutputSchema = true)
   public IndexingResult indexCsvDocuments(
       @McpToolParam(description = "Solr collection to index into") String collection,
@@ -286,11 +287,12 @@ public class IndexingService {
       name = "index-xml-documents",
       annotations = @McpTool.McpAnnotations(idempotentHint = true),
       description =
-          "Index documents from Solr update XML into Solr collection: <add><doc><field name=\"id\">1</field>"
-              + "<field name=\"genres\">a</field><field name=\"genres\">b</field></doc></add>; repeat <field> for"
-              + " multi-valued fields. Only <add> blocks are accepted; delete and commit commands are rejected."
-              + " Field names are used as given. Solr accepts or rejects the payload as a whole and"
-              + " reports no document count",
+          """
+          Index documents from Solr update XML into Solr collection: <add><doc><field name="id">1</field>\
+          <field name="genres">a</field><field name="genres">b</field></doc></add>; repeat <field> for \
+          multi-valued fields. Only <add> blocks are accepted; delete and commit commands are rejected. \
+          Field names are used as given. Solr accepts or rejects the payload as a whole and \
+          reports no document count""",
       generateOutputSchema = true)
   public IndexingResult indexXmlDocuments(
       @McpToolParam(description = "Solr collection to index into") String collection,
