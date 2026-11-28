@@ -18,7 +18,6 @@ package org.apache.solr.mcp.server.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
@@ -27,11 +26,13 @@ import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.autoconfigure.task.TaskExecutionAutoConfiguration;
 import org.springframework.boot.context.annotation.UserConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.ApplicationContext;
+import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * The executor {@link SolrConfig} gives the Solr client: daemon threads, so a STDIO server exits
- * when the client closes stdin, without displacing Spring Boot's own task executor.
+ * The executor {@link SolrConfig} gives the Solr client: Spring Boot's builder, daemon threads so a
+ * STDIO server exits when the client closes stdin, and Boot's own task executor left in place.
  */
 @DisabledInNativeImage // ApplicationContextRunner relies on JDK proxies
 class SolrClientExecutorTest {
@@ -44,17 +45,28 @@ class SolrClientExecutorTest {
           .withPropertyValues("solr.url=http://localhost:8983/solr/");
 
   @Test
-  void solrClientThreadsAreDaemonThreads() {
+  void solrClientThreadsAreDaemonPlatformThreadsWithoutVirtualThreads() {
     contextRunner.run(
         context -> {
-          ExecutorService executor =
-              context.getBean(SolrConfig.SOLR_CLIENT_EXECUTOR, ExecutorService.class);
-          boolean daemon =
-              executor.submit(() -> Thread.currentThread().isDaemon()).get(10, TimeUnit.SECONDS);
-          assertThat(daemon)
+          Thread thread = threadOf(solrClientExecutor(context));
+          assertThat(thread.isDaemon())
               .as("a non-daemon thread keeps a STDIO server alive after EOF")
               .isTrue();
+          assertThat(thread.isVirtual()).isFalse();
+          assertThat(thread.getName()).startsWith("solr-client-");
         });
+  }
+
+  @Test
+  void solrClientThreadsAreVirtualWhenVirtualThreadsAreEnabled() {
+    contextRunner
+        .withPropertyValues("spring.threads.virtual.enabled=true")
+        .run(
+            context -> {
+              Thread thread = threadOf(solrClientExecutor(context));
+              assertThat(thread.isVirtual()).isTrue();
+              assertThat(thread.isDaemon()).isTrue();
+            });
   }
 
   @Test
@@ -67,12 +79,16 @@ class SolrClientExecutorTest {
 
   @Test
   void contextClosesTheExecutor() {
-    AtomicReference<ExecutorService> executor = new AtomicReference<>();
-    contextRunner.run(
-        context ->
-            executor.set(context.getBean(SolrConfig.SOLR_CLIENT_EXECUTOR, ExecutorService.class)));
-    assertThat(executor.get().isShutdown())
-        .as("closing the context shuts the executor down")
-        .isTrue();
+    AtomicReference<SimpleAsyncTaskExecutor> executor = new AtomicReference<>();
+    contextRunner.run(context -> executor.set(solrClientExecutor(context)));
+    assertThat(executor.get().isActive()).as("closing the context closes the executor").isFalse();
+  }
+
+  private static SimpleAsyncTaskExecutor solrClientExecutor(ApplicationContext context) {
+    return context.getBean(SolrConfig.SOLR_CLIENT_EXECUTOR, SimpleAsyncTaskExecutor.class);
+  }
+
+  private static Thread threadOf(SimpleAsyncTaskExecutor executor) throws Exception {
+    return executor.submit(Thread::currentThread).get(10, TimeUnit.SECONDS);
   }
 }
