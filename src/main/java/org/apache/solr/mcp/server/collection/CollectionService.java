@@ -527,11 +527,12 @@ public class CollectionService {
       name = "get-collection-stats",
       annotations = @McpTool.McpAnnotations(readOnlyHint = true),
       description =
-          "Get index size and performance metrics for a Solr collection: document and segment "
-              + "counts, and query, cache and handler stats. It does not describe fields; use "
-              + "list-fields for the fields that hold data. caches and handlers are omitted"
-              + " when Solr's /admin/metrics API does not provide them for the collection;"
-              + " this is expected and not an error.")
+          """
+          Get index size and performance metrics for a Solr collection: document and segment \
+          counts, and query, cache and handler stats. It does not describe fields; use \
+          list-fields for the fields that hold data. caches and handlers are omitted \
+          when Solr's /admin/metrics API does not provide them for the collection; \
+          this is expected and not an error.""")
   public CollectionMetrics getCollectionStats(
       @McpToolParam(description = "Solr collection to get stats/metrics for") String collection)
       throws SolrServerException, IOException {
