@@ -14,7 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.apache.solr.mcp.server.collection;
+package org.apache.solr.mcp.server.solrj;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
@@ -28,24 +28,24 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 /**
- * Comprehensive test suite for the Utils utility class. Tests all public methods and edge cases for
+ * Comprehensive test suite for the {@link NamedLists} utility class. Tests all public methods and edge cases for
  * type-safe value extraction from Solr NamedList objects.
  */
-class CollectionUtilsTest {
+class NamedListsTest {
 
   @Test
   void testGetLong_withNullValue() {
     NamedList<@Nullable Object> namedList = new NamedList<>();
     namedList.add("nullKey", null);
 
-    assertNull(CollectionUtils.getLong(namedList, "nullKey"));
+    assertNull(NamedLists.getLong(namedList, "nullKey"));
   }
 
   @Test
   void testGetLong_withMissingKey() {
     NamedList<Object> namedList = new NamedList<>();
 
-    assertNull(CollectionUtils.getLong(namedList, "missingKey"));
+    assertNull(NamedLists.getLong(namedList, "missingKey"));
   }
 
   @Test
@@ -53,7 +53,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("intKey", 123);
 
-    assertEquals(123L, CollectionUtils.getLong(namedList, "intKey"));
+    assertEquals(123L, NamedLists.getLong(namedList, "intKey"));
   }
 
   @Test
@@ -61,7 +61,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("longKey", 123456789L);
 
-    assertEquals(123456789L, CollectionUtils.getLong(namedList, "longKey"));
+    assertEquals(123456789L, NamedLists.getLong(namedList, "longKey"));
   }
 
   @Test
@@ -69,7 +69,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("doubleKey", 123.45);
 
-    assertEquals(123L, CollectionUtils.getLong(namedList, "doubleKey"));
+    assertEquals(123L, NamedLists.getLong(namedList, "doubleKey"));
   }
 
   @Test
@@ -77,7 +77,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("floatKey", 123.45f);
 
-    assertEquals(123L, CollectionUtils.getLong(namedList, "floatKey"));
+    assertEquals(123L, NamedLists.getLong(namedList, "floatKey"));
   }
 
   @Test
@@ -85,7 +85,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("bigIntKey", new BigInteger("123456789"));
 
-    assertEquals(123456789L, CollectionUtils.getLong(namedList, "bigIntKey"));
+    assertEquals(123456789L, NamedLists.getLong(namedList, "bigIntKey"));
   }
 
   @Test
@@ -93,7 +93,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("bigDecKey", new BigDecimal("123.45"));
 
-    assertEquals(123L, CollectionUtils.getLong(namedList, "bigDecKey"));
+    assertEquals(123L, NamedLists.getLong(namedList, "bigDecKey"));
   }
 
   @Test
@@ -101,7 +101,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("stringKey", "123456");
 
-    assertEquals(123456L, CollectionUtils.getLong(namedList, "stringKey"));
+    assertEquals(123456L, NamedLists.getLong(namedList, "stringKey"));
   }
 
   @Test
@@ -109,7 +109,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("invalidStringKey", "not_a_number");
 
-    assertNull(CollectionUtils.getLong(namedList, "invalidStringKey"));
+    assertNull(NamedLists.getLong(namedList, "invalidStringKey"));
   }
 
   @Test
@@ -117,7 +117,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("emptyStringKey", "");
 
-    assertNull(CollectionUtils.getLong(namedList, "emptyStringKey"));
+    assertNull(NamedLists.getLong(namedList, "emptyStringKey"));
   }
 
   @Test
@@ -125,14 +125,14 @@ class CollectionUtilsTest {
     NamedList<@Nullable Object> namedList = new NamedList<>();
     namedList.add("nullKey", null);
 
-    assertNull(CollectionUtils.getFloat(namedList, "nullKey"));
+    assertNull(NamedLists.getFloat(namedList, "nullKey"));
   }
 
   @Test
   void testGetFloat_withMissingKey() {
     NamedList<Object> namedList = new NamedList<>();
 
-    assertNull(CollectionUtils.getFloat(namedList, "missingKey"));
+    assertNull(NamedLists.getFloat(namedList, "missingKey"));
   }
 
   @Test
@@ -140,7 +140,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("intKey", 123);
 
-    assertEquals(123.0f, CollectionUtils.getFloat(namedList, "intKey"));
+    assertEquals(123.0f, NamedLists.getFloat(namedList, "intKey"));
   }
 
   @Test
@@ -148,7 +148,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("floatKey", 123.45f);
 
-    assertThat(CollectionUtils.getFloat(namedList, "floatKey")).isCloseTo(123.45f, within(0.001f));
+    assertThat(NamedLists.getFloat(namedList, "floatKey")).isCloseTo(123.45f, within(0.001f));
   }
 
   @Test
@@ -156,7 +156,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("doubleKey", 123.456789);
 
-    assertThat(CollectionUtils.getFloat(namedList, "doubleKey"))
+    assertThat(NamedLists.getFloat(namedList, "doubleKey"))
         .isCloseTo(123.456789f, within(0.001f));
   }
 
@@ -165,7 +165,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("longKey", 123456789L);
 
-    assertEquals(123456789.0f, CollectionUtils.getFloat(namedList, "longKey"));
+    assertEquals(123456789.0f, NamedLists.getFloat(namedList, "longKey"));
   }
 
   @Test
@@ -173,7 +173,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("bigDecKey", new BigDecimal("123.45"));
 
-    assertThat(CollectionUtils.getFloat(namedList, "bigDecKey")).isCloseTo(123.45f, within(0.001f));
+    assertThat(NamedLists.getFloat(namedList, "bigDecKey")).isCloseTo(123.45f, within(0.001f));
   }
 
   @Test
@@ -181,7 +181,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("stringKey", "123.45");
 
-    assertThat(CollectionUtils.getFloat(namedList, "stringKey")).isCloseTo(123.45f, within(0.001f));
+    assertThat(NamedLists.getFloat(namedList, "stringKey")).isCloseTo(123.45f, within(0.001f));
   }
 
   @Test
@@ -189,7 +189,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("invalidStringKey", "not_a_number");
 
-    assertNull(CollectionUtils.getFloat(namedList, "invalidStringKey"));
+    assertNull(NamedLists.getFloat(namedList, "invalidStringKey"));
   }
 
   @Test
@@ -197,7 +197,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("emptyStringKey", "");
 
-    assertNull(CollectionUtils.getFloat(namedList, "emptyStringKey"));
+    assertNull(NamedLists.getFloat(namedList, "emptyStringKey"));
   }
 
   @Test
@@ -205,14 +205,14 @@ class CollectionUtilsTest {
     NamedList<@Nullable Object> namedList = new NamedList<>();
     namedList.add("nullKey", null);
 
-    assertNull(CollectionUtils.getInteger(namedList, "nullKey"));
+    assertNull(NamedLists.getInteger(namedList, "nullKey"));
   }
 
   @Test
   void testGetInteger_withMissingKey() {
     NamedList<Object> namedList = new NamedList<>();
 
-    assertNull(CollectionUtils.getInteger(namedList, "missingKey"));
+    assertNull(NamedLists.getInteger(namedList, "missingKey"));
   }
 
   @Test
@@ -220,7 +220,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("intKey", 123);
 
-    assertEquals(123, CollectionUtils.getInteger(namedList, "intKey"));
+    assertEquals(123, NamedLists.getInteger(namedList, "intKey"));
   }
 
   @Test
@@ -228,7 +228,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("longKey", 123456L);
 
-    assertEquals(123456, CollectionUtils.getInteger(namedList, "longKey"));
+    assertEquals(123456, NamedLists.getInteger(namedList, "longKey"));
   }
 
   @Test
@@ -236,7 +236,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("doubleKey", 123.45);
 
-    assertEquals(123, CollectionUtils.getInteger(namedList, "doubleKey"));
+    assertEquals(123, NamedLists.getInteger(namedList, "doubleKey"));
   }
 
   @Test
@@ -244,7 +244,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("floatKey", 123.45f);
 
-    assertEquals(123, CollectionUtils.getInteger(namedList, "floatKey"));
+    assertEquals(123, NamedLists.getInteger(namedList, "floatKey"));
   }
 
   @Test
@@ -252,7 +252,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("bigIntKey", new BigInteger("123456"));
 
-    assertEquals(123456, CollectionUtils.getInteger(namedList, "bigIntKey"));
+    assertEquals(123456, NamedLists.getInteger(namedList, "bigIntKey"));
   }
 
   @Test
@@ -260,7 +260,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("stringKey", "123456");
 
-    assertEquals(123456, CollectionUtils.getInteger(namedList, "stringKey"));
+    assertEquals(123456, NamedLists.getInteger(namedList, "stringKey"));
   }
 
   @Test
@@ -268,7 +268,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("invalidStringKey", "not_a_number");
 
-    assertNull(CollectionUtils.getInteger(namedList, "invalidStringKey"));
+    assertNull(NamedLists.getInteger(namedList, "invalidStringKey"));
   }
 
   @Test
@@ -276,7 +276,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("emptyStringKey", "");
 
-    assertNull(CollectionUtils.getInteger(namedList, "emptyStringKey"));
+    assertNull(NamedLists.getInteger(namedList, "emptyStringKey"));
   }
 
   @Test
@@ -286,7 +286,7 @@ class CollectionUtilsTest {
     namedList.add("overflowKey", Long.MAX_VALUE);
 
     // Should truncate to int value (overflow behavior)
-    assertEquals(-1, CollectionUtils.getInteger(namedList, "overflowKey"));
+    assertEquals(-1, NamedLists.getInteger(namedList, "overflowKey"));
   }
 
   @Test
@@ -294,7 +294,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("negativeKey", -123456);
 
-    assertEquals(-123456L, CollectionUtils.getLong(namedList, "negativeKey"));
+    assertEquals(-123456L, NamedLists.getLong(namedList, "negativeKey"));
   }
 
   @Test
@@ -302,7 +302,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("negativeKey", -123.45f);
 
-    assertThat(CollectionUtils.getFloat(namedList, "negativeKey"))
+    assertThat(NamedLists.getFloat(namedList, "negativeKey"))
         .isCloseTo(-123.45f, within(0.001f));
   }
 
@@ -311,7 +311,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("negativeKey", -123456);
 
-    assertEquals(-123456, CollectionUtils.getInteger(namedList, "negativeKey"));
+    assertEquals(-123456, NamedLists.getInteger(namedList, "negativeKey"));
   }
 
   @Test
@@ -319,7 +319,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("zeroKey", 0);
 
-    assertEquals(0L, CollectionUtils.getLong(namedList, "zeroKey"));
+    assertEquals(0L, NamedLists.getLong(namedList, "zeroKey"));
   }
 
   @Test
@@ -327,7 +327,7 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("zeroKey", 0.0f);
 
-    assertEquals(0.0f, CollectionUtils.getFloat(namedList, "zeroKey"));
+    assertEquals(0.0f, NamedLists.getFloat(namedList, "zeroKey"));
   }
 
   @Test
@@ -335,6 +335,6 @@ class CollectionUtilsTest {
     NamedList<Object> namedList = new NamedList<>();
     namedList.add("zeroKey", 0);
 
-    assertEquals(0, CollectionUtils.getInteger(namedList, "zeroKey"));
+    assertEquals(0, NamedLists.getInteger(namedList, "zeroKey"));
   }
 }

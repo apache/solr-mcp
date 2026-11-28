@@ -16,9 +16,9 @@
  */
 package org.apache.solr.mcp.server.collection;
 
-import static org.apache.solr.mcp.server.collection.CollectionUtils.getFloat;
-import static org.apache.solr.mcp.server.collection.CollectionUtils.getInteger;
-import static org.apache.solr.mcp.server.collection.CollectionUtils.getLong;
+import static org.apache.solr.mcp.server.solrj.NamedLists.getFloat;
+import static org.apache.solr.mcp.server.solrj.NamedLists.getInteger;
+import static org.apache.solr.mcp.server.solrj.NamedLists.getLong;
 
 import io.micrometer.observation.annotation.Observed;
 import io.modelcontextprotocol.spec.McpSchema.CompleteRequest;
