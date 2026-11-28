@@ -949,9 +949,10 @@ public class CollectionService {
       annotations = @McpTool.McpAnnotations(readOnlyHint = true),
       generateOutputSchema = true,
       description =
-          "Check that one collection answers queries: a ping plus its document count. It does not"
-              + " report replica state, so it can report healthy while a replica is down; use"
-              + " get-cluster-status for replicas and nodes.")
+          """
+          Check that one collection answers queries: a ping plus its document count. It does not \
+          report replica state, so it can report healthy while a replica is down; use \
+          get-cluster-status for replicas and nodes.""")
   public HealthStatus checkHealth(
       @McpToolParam(description = "Solr collection") String collection) {
     String actualCollection = extractCollectionName(collection);
@@ -1012,10 +1013,11 @@ public class CollectionService {
       name = "create-collection",
       annotations = @McpTool.McpAnnotations(destructiveHint = false),
       description =
-          "Create a new Solr collection. By default it gets its own copy of the _default configset,"
-              + " so its schema is independent of other collections. Pass configSet only to share an existing"
-              + " configset; call list-configsets to see the available configsets. numShards and"
-              + " replicationFactor default to 1.",
+          """
+          Create a new Solr collection. By default it gets its own copy of the _default configset, \
+          so its schema is independent of other collections. Pass configSet only to share an existing \
+          configset; call list-configsets to see the available configsets. numShards and \
+          replicationFactor default to 1.""",
       generateOutputSchema = true)
   public CollectionCreationResult createCollection(
       @McpToolParam(description = "Name of the collection to create") String name,
