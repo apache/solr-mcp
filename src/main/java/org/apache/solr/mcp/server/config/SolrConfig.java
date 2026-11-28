@@ -18,17 +18,19 @@ package org.apache.solr.mcp.server.config;
 
 import java.net.URI;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.impl.HttpJdkSolrClient;
+import org.apache.solr.client.solrj.request.RequestWriter;
 import org.apache.solr.client.solrj.request.XMLRequestWriter;
-import org.apache.solr.common.util.ExecutorUtil;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.task.SimpleAsyncTaskExecutorBuilder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.ImportRuntimeHints;
+import org.springframework.core.task.SimpleAsyncTaskExecutor;
+import org.springframework.core.task.support.ExecutorServiceAdapter;
 import org.springframework.util.StringUtils;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -97,12 +99,6 @@ public class SolrConfig {
   private static final int SOCKET_TIMEOUT_MS = 60000;
   private static final String SOLR_PATH = "solr/";
 
-  // The pool SolrJ's HttpJdkSolrClient builds when it is not given one, except that its threads
-  // are daemon threads; see solrClientExecutor().
-  private static final int CLIENT_CORE_THREADS = 4;
-  private static final int CLIENT_MAX_THREADS = 256;
-  private static final int CLIENT_THREAD_KEEP_ALIVE_SECONDS = 60;
-  private static final int CLIENT_QUEUE_CAPACITY = 1024;
   private static final String CLIENT_THREAD_NAME_PREFIX = "solr-client-";
 
   static final String SOLR_CLIENT_EXECUTOR = "solrClientExecutor";
@@ -157,8 +153,10 @@ public class SolrConfig {
    * @param properties the injected Solr configuration properties containing connection URL
    * @param jsonResponseParser the parser that converts Solr's JSON responses into the NamedList
    *     tree SolrJ expects
+   * @param solrRequestWriter the writer that serializes update requests, from {@link
+   *     #solrRequestWriter()}
    * @param solrClientExecutor the threads the client runs requests on, from {@link
-   *     #solrClientExecutor()}
+   *     #solrClientExecutor}
    * @return configured SolrClient instance ready for use in application services
    * @see HttpJdkSolrClient.Builder
    * @see SolrConfigurationProperties#url()
@@ -167,38 +165,57 @@ public class SolrConfig {
   SolrClient solrClient(
       SolrConfigurationProperties properties,
       JsonResponseParser jsonResponseParser,
-      @Qualifier(SOLR_CLIENT_EXECUTOR) ExecutorService solrClientExecutor) {
-    return buildSolrClient(properties, jsonResponseParser, solrClientExecutor);
+      RequestWriter solrRequestWriter,
+      @Qualifier(SOLR_CLIENT_EXECUTOR) SimpleAsyncTaskExecutor solrClientExecutor) {
+    return buildSolrClient(
+        properties,
+        jsonResponseParser,
+        solrRequestWriter,
+        new ExecutorServiceAdapter(solrClientExecutor));
   }
 
   /**
-   * Threads for {@link #solrClient}: the same pool SolrJ's {@link HttpJdkSolrClient} creates for
-   * itself, except that the threads are daemon threads.
+   * Threads for {@link #solrClient}, built with Spring Boot's {@link
+   * SimpleAsyncTaskExecutorBuilder}: virtual threads when {@code spring.threads.virtual.enabled} is
+   * set, as {@code application.properties} does, and daemon platform threads otherwise.
    *
-   * <p>SolrJ's own threads are non-daemon and stop only when the client is closed. In STDIO mode
-   * nothing closes the application context when the MCP client closes stdin, so once a tool had
-   * called Solr those threads kept the JVM running after the client had gone. With daemon threads
-   * the JVM exits on stdin EOF, and Spring's shutdown hook then closes the client and this
-   * executor. HTTP mode is unaffected: Tomcat's threads keep it running.
+   * <p>Left to itself, SolrJ's {@link HttpJdkSolrClient} replaces the JDK {@code HttpClient}'s
+   * daemon threads with a pool of non-daemon ones whose core threads never time out, and stops them
+   * only when the client is closed. In STDIO mode nothing closes the application context when the
+   * MCP client closes stdin, so once a tool had called Solr those threads kept the JVM running
+   * after the client had gone. With daemon threads the JVM exits on stdin EOF, and Spring's
+   * shutdown hook then closes the client and this executor. HTTP mode is unaffected: Tomcat's
+   * threads keep it running.
    *
-   * <p>A client given an executor does not shut it down, so the context does, through the inferred
-   * {@code close()} of this bean, after it has closed the client.
+   * <p>A client given an executor does not shut it down, so the context does, through this bean's
+   * {@code close()}, after it has closed the client.
    *
    * <p>It is not a default candidate, so only {@link #solrClient} receives it by name. As an
    * ordinary {@code Executor} bean it would make Spring Boot back off from auto-configuring the
    * {@code applicationTaskExecutor} that HTTP mode's async request handling uses.
    *
-   * @return the executor passed to {@link HttpJdkSolrClient.Builder#withExecutor}
+   * @param builder Spring Boot's auto-configured builder, carrying the virtual-thread setting
+   * @return the executor whose threads {@link HttpJdkSolrClient} runs on
    */
   @Bean(name = SOLR_CLIENT_EXECUTOR, defaultCandidate = false)
-  ExecutorService solrClientExecutor() {
-    return new ExecutorUtil.MDCAwareThreadPoolExecutor(
-        CLIENT_CORE_THREADS,
-        CLIENT_MAX_THREADS,
-        CLIENT_THREAD_KEEP_ALIVE_SECONDS,
-        TimeUnit.SECONDS,
-        new LinkedBlockingQueue<>(CLIENT_QUEUE_CAPACITY),
-        Thread.ofPlatform().name(CLIENT_THREAD_NAME_PREFIX, 1).daemon(true).factory());
+  SimpleAsyncTaskExecutor solrClientExecutor(SimpleAsyncTaskExecutorBuilder builder) {
+    return builder
+        .threadNamePrefix(CLIENT_THREAD_NAME_PREFIX)
+        .additionalCustomizers(executor -> executor.setDaemon(true))
+        .build();
+  }
+
+  /**
+   * Writer for the update requests {@link #solrClient} sends: XML instead of SolrJ's default
+   * JavaBin, so the traffic stays readable. It only serializes {@code UpdateRequest}s, which {@code
+   * index-json-documents} and {@code index-markdown-documents} send; the CSV and XML tools post
+   * their payload as given.
+   *
+   * @return the request writer passed to {@link HttpJdkSolrClient.Builder#withRequestWriter}
+   */
+  @Bean
+  RequestWriter solrRequestWriter() {
+    return new XMLRequestWriter();
   }
 
   /**
@@ -217,6 +234,7 @@ public class SolrConfig {
   private static SolrClient buildSolrClient(
       SolrConfigurationProperties properties,
       JsonResponseParser jsonResponseParser,
+      RequestWriter requestWriter,
       ExecutorService executor) {
     // Normalise against the URL's *path* only. Testing the whole URL string
     // would see the "/solr/" inside an authority such as http://solr/ and
@@ -233,10 +251,8 @@ public class SolrConfig {
     String url = parsed.resolve(path).toString();
 
     // JSON responses and XML document batches, on the JVM and in the native image
-    // alike. XMLRequestWriter only serializes UpdateRequests (index-json-documents,
-    // index-markdown-documents); the CSV and XML tools post their payload as given.
-    // Neither is a native-image requirement (SolrJ's JavaBin classes use no
-    // reflection); both keep the traffic readable.
+    // alike; see solrRequestWriter(). Neither is a native-image requirement (SolrJ's
+    // JavaBin classes use no reflection); both keep the traffic readable.
     // Force HTTP/1.1: the JDK HttpClient's HTTP/2 transport intermittently
     // closes reused connections with an EOFException against Solr/Jetty.
     HttpJdkSolrClient.Builder builder =
@@ -245,7 +261,7 @@ public class SolrConfig {
             .withIdleTimeout(SOCKET_TIMEOUT_MS, TimeUnit.MILLISECONDS)
             .useHttp1_1(true)
             .withResponseParser(jsonResponseParser)
-            .withRequestWriter(new XMLRequestWriter())
+            .withRequestWriter(requestWriter)
             .withExecutor(executor);
 
     // Optional HTTP Basic Authentication: applied only when both credentials
