@@ -956,8 +956,9 @@ class SearchServiceTest {
             .search(COLLECTION, null, null, List.of("genre"), null, null, 0);
 
     assertEquals(
-        "[{\"field\":\"genre\",\"values\":[{\"value\":\"drama\",\"count\":12},"
-            + "{\"value\":\"comedy\",\"count\":7}]}]",
+        """
+        [{"field":"genre","values":[{"value":"drama","count":12},\
+        {"value":"comedy","count":7}]}]""",
         JSON.writeValueAsString(result.facets()));
   }
 
