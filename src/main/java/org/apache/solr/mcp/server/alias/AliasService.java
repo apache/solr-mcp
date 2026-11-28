@@ -93,7 +93,7 @@ public class AliasService {
           new Alias(
               alias.getKey(), alias.getValue(), properties.getOrDefault(alias.getKey(), Map.of())));
     }
-    return List.copyOf(aliases);
+    return aliases;
   }
 
   /**
