@@ -185,10 +185,11 @@ public class IndexingService {
       name = "index-json-documents",
       annotations = @McpTool.McpAnnotations(idempotentHint = true),
       description =
-          "Index documents passed as a JSON array of objects into Solr collection; one object"
-              + " per document, multi-valued fields as arrays, nested objects flattened with underscores."
-              + " Pass the array itself, not a JSON string. Field names are used as given; the response"
-              + " lists the field names as indexed")
+          """
+          Index documents passed as a JSON array of objects into Solr collection; one object \
+          per document, multi-valued fields as arrays, nested objects flattened with underscores. \
+          Pass the array itself, not a JSON string. Field names are used as given; the response \
+          lists the field names as indexed""")
   public String indexJsonDocuments(
       @McpToolParam(description = "Solr collection to index into") String collection,
       @McpToolParam(description = "Documents to index: a JSON array with one object per document")
@@ -224,9 +225,10 @@ public class IndexingService {
       name = "index-csv-documents",
       annotations = @McpTool.McpAnnotations(idempotentHint = true),
       description =
-          "Index documents from CSV string into Solr collection via Solr's CSV handler. The first row"
-              + " is the header and its column names are used as the field names, as given; repeat a column name"
-              + " to make that field multi-valued; empty cells are skipped")
+          """
+          Index documents from CSV string into Solr collection via Solr's CSV handler. The first row \
+          is the header and its column names are used as the field names, as given; repeat a column name \
+          to make that field multi-valued; empty cells are skipped""")
   public String indexCsvDocuments(
       @McpToolParam(description = "Solr collection to index into") String collection,
       @McpToolParam(description = "CSV string containing documents to index") String csv)
@@ -255,10 +257,11 @@ public class IndexingService {
       name = "index-xml-documents",
       annotations = @McpTool.McpAnnotations(idempotentHint = true),
       description =
-          "Index documents from Solr update XML into Solr collection: <add><doc><field name=\"id\">1</field>"
-              + "<field name=\"genres\">a</field><field name=\"genres\">b</field></doc></add>; repeat <field> for"
-              + " multi-valued fields. Only <add> blocks are accepted; delete and commit commands are rejected."
-              + " Field names are used as given")
+          """
+          Index documents from Solr update XML into Solr collection: <add><doc><field name="id">1</field>\
+          <field name="genres">a</field><field name="genres">b</field></doc></add>; repeat <field> for \
+          multi-valued fields. Only <add> blocks are accepted; delete and commit commands are rejected. \
+          Field names are used as given""")
   public String indexXmlDocuments(
       @McpToolParam(description = "Solr collection to index into") String collection,
       @McpToolParam(description = "Solr update XML: an <add> block of <doc> elements") String xml)
@@ -346,10 +349,11 @@ public class IndexingService {
       name = "index-markdown-documents",
       annotations = @McpTool.McpAnnotations(idempotentHint = true),
       description =
-          "Index markdown documents into Solr collection, one array element per document, extracting front matter, title, headings, and body text from each. "
-              + "Pass many documents in one call rather than one call per document. "
-              + "Do NOT use for JSON/CSV/XML input; use index-json-documents, index-csv-documents, or index-xml-documents instead. "
-              + "Only convert source content to markdown when there is no dedicated tool for the source format, and supply a stable 'id' in the YAML front matter when doing so.")
+          """
+          Index markdown documents into Solr collection, one array element per document, extracting front matter, title, headings, and body text from each. \
+          Pass many documents in one call rather than one call per document. \
+          Do NOT use for JSON/CSV/XML input; use index-json-documents, index-csv-documents, or index-xml-documents instead. \
+          Only convert source content to markdown when there is no dedicated tool for the source format, and supply a stable 'id' in the YAML front matter when doing so.""")
   public String indexMarkdownDocuments(
       @McpToolParam(description = "Solr collection to index into") String collection,
       @McpToolParam(

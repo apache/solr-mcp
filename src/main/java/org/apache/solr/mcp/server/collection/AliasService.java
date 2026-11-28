@@ -121,8 +121,9 @@ public class AliasService {
       name = "create-alias",
       annotations = @McpTool.McpAnnotations(idempotentHint = true),
       description =
-          "Create or update a Solr alias pointing to one or more collections. "
-              + "If the alias already exists, it is updated to point to the new collection(s).")
+          """
+          Create or update a Solr alias pointing to one or more collections. \
+          If the alias already exists, it is updated to point to the new collection(s).""")
   public AliasResult createAlias(
       @McpToolParam(description = "Name of the alias to create or update") String aliasName,
       @McpToolParam(

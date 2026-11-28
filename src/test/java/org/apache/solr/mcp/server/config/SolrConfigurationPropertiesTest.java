@@ -95,8 +95,9 @@ class SolrConfigurationPropertiesTest {
   void toStringShowsAnUnsetPasswordAsNull() {
     assertThat(new SolrConfigurationProperties("http://localhost:8983/solr/", null, null))
         .hasToString(
-            "SolrConfigurationProperties[url=http://localhost:8983/solr/, username=null,"
-                + " password=null]");
+            """
+            SolrConfigurationProperties[url=http://localhost:8983/solr/, username=null, \
+            password=null]""");
   }
 
   @Test
