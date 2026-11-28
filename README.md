@@ -234,6 +234,7 @@ To protect your Apache Solr cluster, apply least-privilege principles across thr
       "mcp__solr-mcp__get-collection-stats",
       "mcp__solr-mcp__check-health",
       "mcp__solr-mcp__get-schema",
+      "mcp__solr-mcp__list-fields",
       "mcp__solr-mcp__list-aliases",
       "mcp__solr-mcp__get-cluster-status",
       "mcp__solr-mcp__list-configsets"
