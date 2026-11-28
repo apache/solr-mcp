@@ -101,15 +101,15 @@ class IndexingServiceIntegrationTest {
 
     // Check field values - they might be stored directly or as collections
     Object nameValue = doc.getFieldValue("name");
-    if (nameValue instanceof List) {
-      assertEquals("Test Book 1", ((List<?>) nameValue).getFirst());
+    if (nameValue instanceof List<?> nameValues) {
+      assertEquals("Test Book 1", nameValues.getFirst());
     } else {
       assertEquals("Test Book 1", nameValue);
     }
 
     Object priceValue = doc.getFieldValue("price");
-    if (priceValue instanceof List) {
-      assertEquals(9.99, ((List<?>) priceValue).getFirst());
+    if (priceValue instanceof List<?> priceValues) {
+      assertEquals(9.99, priceValues.getFirst());
     } else {
       assertEquals(9.99, priceValue);
     }
@@ -117,16 +117,16 @@ class IndexingServiceIntegrationTest {
     Object inStockValue = doc.getFieldValue("inStock");
     // Check if inStock field exists
     if (inStockValue != null) {
-      if (inStockValue instanceof List) {
-        assertEquals(true, ((List<?>) inStockValue).getFirst());
+      if (inStockValue instanceof List<?> inStockValues) {
+        assertEquals(true, inStockValues.getFirst());
       } else {
         assertEquals(true, inStockValue);
       }
     }
 
     Object authorValue = doc.getFieldValue("author");
-    if (authorValue instanceof List) {
-      assertEquals("Test Author", ((List<?>) authorValue).getFirst());
+    if (authorValue instanceof List<?> authorValues) {
+      assertEquals("Test Author", authorValues.getFirst());
     } else {
       assertEquals("Test Author", authorValue);
     }
@@ -205,8 +205,8 @@ class IndexingServiceIntegrationTest {
       // Get ID and handle both String and List cases
       Object idValue = book.get("id");
       String id;
-      if (idValue instanceof List) {
-        id = (String) ((List<?>) idValue).getFirst();
+      if (idValue instanceof List<?> idValues) {
+        id = (String) idValues.getFirst();
       } else {
         id = (String) idValue;
       }
@@ -216,24 +216,24 @@ class IndexingServiceIntegrationTest {
 
         // Handle name field
         Object nameValue = book.get("name");
-        if (nameValue instanceof List) {
-          assertEquals("Test Book 2", ((List<?>) nameValue).getFirst());
+        if (nameValue instanceof List<?> nameValues) {
+          assertEquals("Test Book 2", nameValues.getFirst());
         } else {
           assertEquals("Test Book 2", nameValue);
         }
 
         // Handle author field
         Object authorValue = book.get("author");
-        if (authorValue instanceof List) {
-          assertEquals("Test Author 2", ((List<?>) authorValue).getFirst());
+        if (authorValue instanceof List<?> authorValues) {
+          assertEquals("Test Author 2", authorValues.getFirst());
         } else {
           assertEquals("Test Author 2", authorValue);
         }
 
         // Handle genre field
         Object genreValue = book.get("genre_s");
-        if (genreValue instanceof List) {
-          assertEquals("scifi", ((List<?>) genreValue).getFirst());
+        if (genreValue instanceof List<?> genreValues) {
+          assertEquals("scifi", genreValues.getFirst());
         } else {
           assertEquals("scifi", genreValue);
         }
@@ -242,24 +242,24 @@ class IndexingServiceIntegrationTest {
 
         // Handle name field
         Object nameValue = book.get("name");
-        if (nameValue instanceof List) {
-          assertEquals("Test Book 3", ((List<?>) nameValue).getFirst());
+        if (nameValue instanceof List<?> nameValues) {
+          assertEquals("Test Book 3", nameValues.getFirst());
         } else {
           assertEquals("Test Book 3", nameValue);
         }
 
         // Handle author field
         Object authorValue = book.get("author");
-        if (authorValue instanceof List) {
-          assertEquals("Test Author 3", ((List<?>) authorValue).getFirst());
+        if (authorValue instanceof List<?> authorValues) {
+          assertEquals("Test Author 3", authorValues.getFirst());
         } else {
           assertEquals("Test Author 3", authorValue);
         }
 
         // Handle genre field
         Object genreValue = book.get("genre_s");
-        if (genreValue instanceof List) {
-          assertEquals("fantasy", ((List<?>) genreValue).getFirst());
+        if (genreValue instanceof List<?> genreValues) {
+          assertEquals("fantasy", genreValues.getFirst());
         } else {
           assertEquals("fantasy", genreValue);
         }
@@ -307,16 +307,16 @@ class IndexingServiceIntegrationTest {
 
     // Handle ID field
     Object idValue = book.get("id");
-    if (idValue instanceof List) {
-      assertEquals("test004", ((List<?>) idValue).getFirst());
+    if (idValue instanceof List<?> idValues) {
+      assertEquals("test004", idValues.getFirst());
     } else {
       assertEquals("test004", idValue);
     }
 
     // Handle name field
     Object nameValue = book.get("name");
-    if (nameValue instanceof List) {
-      assertEquals("Test Book 4", ((List<?>) nameValue).getFirst());
+    if (nameValue instanceof List<?> nameValues) {
+      assertEquals("Test Book 4", nameValues.getFirst());
     } else {
       assertEquals("Test Book 4", nameValue);
     }
@@ -324,18 +324,18 @@ class IndexingServiceIntegrationTest {
     // Check that nested fields were flattened with underscore prefix
     assertNotNull(book.get("details_publisher"));
     Object publisherValue = book.get("details_publisher");
-    if (publisherValue instanceof List) {
-      assertEquals("Test Publisher", ((List<?>) publisherValue).getFirst());
+    if (publisherValue instanceof List<?> publisherValues) {
+      assertEquals("Test Publisher", publisherValues.getFirst());
     } else {
       assertEquals("Test Publisher", publisherValue);
     }
 
     assertNotNull(book.get("details_year"));
     Object yearValue = book.get("details_year");
-    if (yearValue instanceof List) {
-      assertEquals(2023, ((Number) ((List<?>) yearValue).getFirst()).intValue());
-    } else if (yearValue instanceof Number) {
-      assertEquals(2023, ((Number) yearValue).intValue());
+    if (yearValue instanceof List<?> yearValues) {
+      assertEquals(2023, ((Number) yearValues.getFirst()).intValue());
+    } else if (yearValue instanceof Number yearNumber) {
+      assertEquals(2023, yearNumber.intValue());
     } else {
       assertEquals("2023", yearValue.toString());
     }
@@ -455,8 +455,8 @@ class IndexingServiceIntegrationTest {
 
   private Object getFieldValue(Map<String, Object> doc, String fieldName) {
     Object value = doc.get(fieldName);
-    if (value instanceof List) {
-      return ((List<?>) value).getFirst();
+    if (value instanceof List<?> values) {
+      return values.getFirst();
     }
     return value;
   }
@@ -608,8 +608,7 @@ class IndexingServiceIntegrationTest {
 
     // Check that the arrays of primitive values were indexed correctly
     Object keywordsObj = doc.get("keywords");
-    if (keywordsObj instanceof List) {
-      List<?> keywords = (List<?>) keywordsObj;
+    if (keywordsObj instanceof List<?> keywords) {
       assertEquals(3, keywords.size());
       assertTrue(keywords.contains("arrays"));
       assertTrue(keywords.contains("objects"));
