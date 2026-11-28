@@ -17,6 +17,7 @@
 package org.apache.solr.mcp.server.config;
 
 import java.net.URI;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
 import org.apache.solr.client.solrj.SolrClient;
@@ -156,7 +157,8 @@ public class SolrConfig {
    * @param solrRequestWriter the writer that serializes update requests, from {@link
    *     #solrRequestWriter()}
    * @param solrClientExecutor the threads the client runs requests on, from {@link
-   *     #solrClientExecutor}
+   *     #solrClientExecutor}; any {@link Executor} works, adapted to the {@link ExecutorService}
+   *     SolrJ takes, but its threads must be daemon threads or a STDIO server outlives its client
    * @return configured SolrClient instance ready for use in application services
    * @see HttpJdkSolrClient.Builder
    * @see SolrConfigurationProperties#url()
@@ -166,12 +168,12 @@ public class SolrConfig {
       SolrConfigurationProperties properties,
       JsonResponseParser jsonResponseParser,
       RequestWriter solrRequestWriter,
-      @Qualifier(SOLR_CLIENT_EXECUTOR) SimpleAsyncTaskExecutor solrClientExecutor) {
+      @Qualifier(SOLR_CLIENT_EXECUTOR) Executor solrClientExecutor) {
     return buildSolrClient(
         properties,
         jsonResponseParser,
         solrRequestWriter,
-        new ExecutorServiceAdapter(solrClientExecutor));
+        new ExecutorServiceAdapter(solrClientExecutor::execute));
   }
 
   /**
