@@ -565,15 +565,16 @@ public class CollectionService {
       name = "get-collection-stats",
       annotations = @McpTool.McpAnnotations(readOnlyHint = true),
       description =
-          "Get index size and performance metrics for a Solr collection: document and segment"
-              + " counts from the index, and cache and request handler statistics. It does not"
-              + " describe fields; use list-fields for the fields that hold data. Before Solr 9.11"
-              + " and 10.1, numDocs and segmentCount of a collection with more than one shard are"
-              + " one shard's. caches and handlers are those of the one core named in"
-              + " metricsCore, not the whole collection, and are omitted when Solr's"
-              + " /admin/metrics API does not provide them; this is expected and not an error. A"
-              + " cache's hitRatio is 1.0 when it has had no lookups. handlers times (totalTime,"
-              + " avgTimePerRequest) are in nanoseconds.",
+          """
+          Get index size and performance metrics for a Solr collection: document and segment \
+          counts from the index, and cache and request handler statistics. It does not \
+          describe fields; use list-fields for the fields that hold data. Before Solr 9.11 \
+          and 10.1, numDocs and segmentCount of a collection with more than one shard are \
+          one shard's. caches and handlers are those of the one core named in \
+          metricsCore, not the whole collection, and are omitted when Solr's \
+          /admin/metrics API does not provide them; this is expected and not an error. A \
+          cache's hitRatio is 1.0 when it has had no lookups. handlers times (totalTime, \
+          avgTimePerRequest) are in nanoseconds.""",
       generateOutputSchema = true)
   public CollectionMetrics getCollectionStats(
       @McpToolParam(description = "Solr collection to get stats/metrics for") String collection) {
