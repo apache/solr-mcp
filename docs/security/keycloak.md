@@ -10,6 +10,7 @@ This guide covers setting up [Keycloak](https://www.keycloak.org/) as an OAuth2/
 - [Keycloak Setup](#keycloak-setup)
   - [Running Keycloak](#running-keycloak)
   - [Creating a Realm](#creating-a-realm)
+  - [Creating the Solr Scopes and Roles](#creating-the-solr-scopes-and-roles)
   - [Creating Clients](#creating-clients)
   - [Configuring the Audience Claim](#configuring-the-audience-claim)
   - [Creating Test Users](#creating-test-users)
@@ -26,7 +27,7 @@ This guide covers setting up [Keycloak](https://www.keycloak.org/) as an OAuth2/
   - [JSON Import](#json-import)
   - [Custom User Storage SPI](#custom-user-storage-spi)
 - [GitHub Identity Provider Setup](#github-identity-provider-setup)
-- [Role-Based Access Control (Optional)](#role-based-access-control-optional)
+- [Scoped Access Control and Realm Roles](#scoped-access-control-and-realm-roles)
 - [Troubleshooting](#troubleshooting)
 
 ## Overview
@@ -122,7 +123,7 @@ docker run -d --name keycloak \
 
 KC=http://localhost:8180
 # Must match the MCP server's canonical resource URI. Confirm it at runtime with
-#   curl -s http://localhost:8080/.well-known/oauth-protected-resource | jq -r .resource
+#   curl -s http://localhost:8080/.well-known/oauth-protected-resource/mcp | jq -r .resource
 MCP_AUDIENCE=http://localhost:8080/mcp
 
 # Keycloak's container is up long before its HTTP endpoints are. Wait for them.
@@ -191,7 +192,8 @@ map_scope_to_role solr:admin solr-admin
 #
 #     directAccessGrantsEnabled: required by the password grant used in
 #     "Testing Authentication". It defaults to true in the admin console but to
-#     false over the Admin REST API, so it must be set explicitly here.
+#     false over the Admin REST API when the payload omits `protocol`, as this
+#     one does, so it must be set explicitly here.
 curl -s -X POST "$KC/admin/realms/solr-mcp/clients" \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
   -d "{
@@ -215,9 +217,9 @@ curl -s -X POST "$KC/admin/realms/solr-mcp/clients" \
 # 2d. Test user. It holds neither role, so its tokens are read-only; see
 #     "Scoped Access Control and Realm Roles" to let a user index or administer.
 #
-#     firstName and lastName are REQUIRED. Keycloak 24+ enforces a declarative
-#     user profile in which both are mandatory; a user created without them is
-#     flagged VERIFY_PROFILE and every password grant fails with
+#     firstName, lastName and email are REQUIRED. Keycloak 24+ enforces a declarative
+#     user profile in which all three are mandatory; for a user missing one,
+#     Keycloak's VERIFY_PROFILE check fails each password grant with
 #     "Account is not fully set up".
 curl -s -X POST "$KC/admin/realms/solr-mcp/users" \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
@@ -242,6 +244,10 @@ else
 fi
 
 # ── 4. Run the Solr MCP Server ───────────────────────────────────────────────
+# compose.yaml's own keycloak service also binds 8180, so start only Solr and
+# ZooKeeper from compose and keep Spring Boot from running compose itself.
+docker compose up -d solr zoo
+export SPRING_DOCKER_COMPOSE_ENABLED=false
 export PROFILES=http
 export HTTP_SECURITY_ENABLED=true
 export OAUTH2_ISSUER_URI=http://localhost:8180/realms/solr-mcp
@@ -298,6 +304,9 @@ docker run -d --name keycloak \
   -e KC_DB_USERNAME=keycloak \
   -e KC_DB_PASSWORD=<db-password> \
   -e KC_HOSTNAME=keycloak.example.com \
+  -v /path/to/certs:/opt/keycloak/conf/certs:ro \
+  -e KC_HTTPS_CERTIFICATE_FILE=/opt/keycloak/conf/certs/tls.crt \
+  -e KC_HTTPS_CERTIFICATE_KEY_FILE=/opt/keycloak/conf/certs/tls.key \
   quay.io/keycloak/keycloak:26.0 start
 ```
 
@@ -384,7 +393,7 @@ to carry an `aud` claim matching its canonical resource URI. Confirm that URI
 from the running server:
 
 ```bash
-curl -s http://localhost:8080/.well-known/oauth-protected-resource | jq -r .resource
+curl -s http://localhost:8080/.well-known/oauth-protected-resource/mcp | jq -r .resource
 # http://localhost:8080/mcp
 ```
 
@@ -424,7 +433,7 @@ jwt_payload() {
 print(json.dumps(json.loads(base64.urlsafe_b64decode(p))))" "$1"
 }
 jwt_payload "$TOKEN" | jq .aud
-# [ "http://localhost:8080/mcp", "account" ]
+# [ "http://localhost:8080/mcp", "account" ]   (the compose-imported realm: "http://localhost:8080/mcp")
 jwt_payload "$TOKEN" | jq -r .scope
 # profile email solr:read     (order varies; solr:read must be there)
 ```
@@ -438,7 +447,9 @@ If `scope` has no `solr:read`, the client was created before the scopes; see
 > `2>/dev/null`, silently feeds nothing to `jq`. The resulting
 > `jq: parse error` looks like a malformed token when the token is fine.
 
-If `aud` is only `"account"`, the mapper is not applied and every request will
+With the realm `compose.yaml` imports, `aud` is just `"http://localhost:8080/mcp"`:
+that realm declares its own client scopes, so it has no `roles` scope to add
+`account`. If `aud` lacks `http://localhost:8080/mcp`, the mapper is not applied and every request will
 fail with `401 ... "The aud claim is not valid"`.
 
 See [`http.md`](./http.md#3-per-idp-setup-for-the-audience-claim) for the
@@ -459,8 +470,8 @@ equivalent setup on Auth0 and Okta.
 6. Enter password and disable **Temporary**
 7. Click **Save**
 
-> **First and last name are required.** Keycloak's default user profile marks them
-> mandatory, and a user missing either one cannot obtain a token at all — the token
+> **First name, last name and email are required.** Keycloak's default user profile marks them
+> mandatory, and a user missing any one of them cannot obtain a token at all — the token
 > endpoint returns `{"error":"invalid_grant","error_description":"Account is not fully
 > set up"}`, which does not obviously point at the missing name fields.
 >
@@ -600,13 +611,14 @@ every call — no browser opens. So pass the token yourself.
 
 Keycloak's default access-token lifetime is 300 s, which is shorter than most
 trial sessions. Raise it on the realm before handing out tokens (one hour here;
-`$ADMIN_TOKEN` is from the Quick Start and itself expires after 300 s, so
+`$ADMIN_TOKEN` comes from the master realm and expires after 60 s, so
 re-request it if the call returns `401`). The realm imported by `compose.yaml`
 uses the same admin login, client and test user, so the commands below work
 against it too:
 
 ```bash
 KC=http://localhost:8180
+MCP_AUDIENCE=http://localhost:8080/mcp
 ADMIN_TOKEN=$(curl -s -X POST "$KC/realms/master/protocol/openid-connect/token" \
   -d client_id=admin-cli -d username=admin -d password=admin \
   -d grant_type=password | jq -r .access_token)
@@ -715,10 +727,10 @@ TOKEN=$(curl -s -X POST "$KC/realms/solr-mcp/protocol/openid-connect/token" \
   -d "client_secret=$CLIENT_SECRET" | jq -r .access_token)
 
 jwt_payload "$TOKEN" | jq .aud
-# [ "http://localhost:8080/mcp", "account" ]
+# [ "http://localhost:8080/mcp", "account" ]   (the compose-imported realm: "http://localhost:8080/mcp")
 ```
 
-If `aud` is only `"account"`, the `protocolMappers` block above did not take —
+If `aud` lacks `http://localhost:8080/mcp`, the `protocolMappers` block above did not take —
 re-check it before moving on, because the failure surfaces much later as a
 `401` from the transport.
 
@@ -734,7 +746,7 @@ curl -s -X POST "$KC/admin/realms/solr-mcp/users/$SA_ID/role-mappings/realm" \
   -d "[$(curl -s "$KC/admin/realms/solr-mcp/roles/solr-writer" -H "Authorization: Bearer $ADMIN_TOKEN")]"
 ```
 
-Both tokens expire in 300s by default, `$ADMIN_TOKEN` included, and carrying
+`$TOKEN` expires in 300 s by default and `$ADMIN_TOKEN` (master realm) in 60 s, and carrying
 this `$TOKEN` as far as [step 4](#4-verify) will usually outlive it. An expired
 token is rejected with the same `401` as a misconfigured one, so read the reason
 before suspecting the mapper:
@@ -757,6 +769,8 @@ spring.security.oauth2.client.registration.solr-mcp.provider=keycloak
 spring.security.oauth2.client.registration.solr-mcp.client-id=spring-ai-app
 spring.security.oauth2.client.registration.solr-mcp.client-secret=${KC_CLIENT_SECRET}
 spring.security.oauth2.client.registration.solr-mcp.authorization-grant-type=client_credentials
+# Only if the application indexes; add solr:admin the same way for the admin tools
+spring.security.oauth2.client.registration.solr-mcp.scope=solr:write
 spring.security.oauth2.client.provider.keycloak.issuer-uri=http://localhost:8180/realms/solr-mcp
 ```
 
@@ -827,7 +841,7 @@ curl -s -X POST http://localhost:8080/mcp \
 ```
 
 A correctly configured client gets the tool result. Dropping the
-`Authorization` header returns `{"content":[{"text":"Access Denied"}],"isError":true}`
+`Authorization` header returns `{"content":[{"type":"text","text":"Access Denied\nAccess Denied"}],"isError":true}`
 — that contrast is what confirms the gate is live rather than silently open.
 
 > If you see `Access Denied` *with* a token, check that `$TOKEN` is actually
@@ -921,7 +935,7 @@ Bulk import users during realm setup:
       "lastName": "One",
       "enabled": true,
       "credentials": [{"type": "password", "value": "pass123"}],
-      "realmRoles": ["user", "solr-query"]
+      "realmRoles": ["solr-writer"]
     },
     {
       "username": "user2",
@@ -930,11 +944,16 @@ Bulk import users during realm setup:
       "lastName": "Two",
       "enabled": true,
       "credentials": [{"type": "password", "value": "pass456"}],
-      "realmRoles": ["admin"]
+      "realmRoles": ["solr-writer", "solr-admin"]
     }
   ]
 }
 ```
+
+This fragment adds users only. The realm also needs the `solr:*` client scopes
+and their role mappings, as in `keycloak/solr-mcp-realm.json`; `solr-writer` and
+`solr-admin` grant nothing without them, and Keycloak creates an unknown role on
+import without complaint.
 
 Import via CLI:
 
@@ -1011,7 +1030,7 @@ Automatically assign roles to GitHub users:
 2. Click **Add mapper**
 3. Configure:
    - Mapper Type: `Hardcoded Role`
-   - Role: Select a role (e.g., `solr-query`)
+   - Role: Select a role (e.g., `solr-writer`)
 
 ## Scoped Access Control and Realm Roles
 
@@ -1046,6 +1065,8 @@ The server's default authorities expression reads the `scope` claim (falling bac
 
 If your organization manages permissions using Keycloak realm roles rather than client scopes, create realm roles named `solr:read`, `solr:write`, and `solr:admin` in Keycloak and assign them to users or groups.
 
+Tokens from the shipped `keycloak/solr-mcp-realm.json` carry no `realm_access` claim: the realm declares its own client scopes, so Keycloak does not create its built-in `roles` scope, which is what emits it. To use this option with that realm, add a client scope with a **User Realm Role** mapper (token claim name `realm_access.roles`, multivalued, added to the access token) and make it a default scope of the client.
+
 Keycloak places realm roles in the nested `realm_access.roles` claim:
 ```json
 {
@@ -1055,16 +1076,13 @@ Keycloak places realm roles in the nested `realm_access.roles` claim:
 }
 ```
 
-In Spring Boot 4.1.1, configure Spring Security to extract authorities from nested claims declaratively via `application.properties`:
+Set the expression through `OAUTH2_AUTHORITIES_CLAIM_EXPRESSION`, which the shipped `application-http.properties` binds to `spring.security.oauth2.resourceserver.jwt.authorities-claim-expressions[0]`:
 
-```properties
-spring.security.oauth2.resourceserver.jwt.authorities-claim-expressions=[realm_access][roles]
-```
-
-or via environment variable:
 ```bash
 export OAUTH2_AUTHORITIES_CLAIM_EXPRESSION="[realm_access][roles]"
 ```
+
+A value set in `application.properties` does not take effect: the profile-specific `application-http.properties` sets the same key and wins.
 
 Spring Security evaluates the expression against the JWT and produces the required `SCOPE_solr:read` and `SCOPE_solr:write` authorities automatically, with no custom Java converter beans required.
 
@@ -1128,7 +1146,7 @@ curl -sf http://localhost:8180/realms/solr-mcp/.well-known/openid-configuration 
 - The Audience protocol mapper is missing or misconfigured. See
   [Configuring the Audience Claim](#configuring-the-audience-claim)
 - The mapper's **Included Custom Audience** must equal the value returned by
-  `curl -s http://localhost:8080/.well-known/oauth-protected-resource | jq -r .resource`
+  `curl -s http://localhost:8080/.well-known/oauth-protected-resource/mcp | jq -r .resource`
 
 **`{"error":"invalid_grant","error_description":"Account is not fully set up"}`:**
 
@@ -1140,8 +1158,10 @@ breaks `curl`.
 
 Two different causes produce this identical message:
 
-1. **A required user-profile field is blank** — usually **first name** or **last name**,
-   both of which are `required` in Keycloak's default user profile. Fill them in under
+1. **A required user-profile field is blank**: **first name**, **last name** or
+   **email**, all of which are `required` in Keycloak's default user profile. This
+   cause never shows up in the user's **Required user actions**: Keycloak checks the
+   profile at each login instead. Fill them in under
    **Users** → select user → **Details**.
 2. **The account has a pending required action** — most often `UPDATE_PASSWORD`, added
    automatically whenever a password is set with **Temporary** ON.
@@ -1170,7 +1190,7 @@ Required actions and what they mean:
 |-----------------|-------------|-----|
 | `UPDATE_PASSWORD` | Password was set with **Temporary** ON | Re-set the password with **Temporary** OFF |
 | `VERIFY_EMAIL` | Realm has email verification enabled | Set **Email verified** ON for the user |
-| `UPDATE_PROFILE` | A required profile field is blank | Fill in the missing fields |
+| `UPDATE_PROFILE` | Set by an admin under **Required user actions** | Remove it, or complete it in the browser |
 | `CONFIGURE_TOTP` | OTP required by the realm or a policy | Enroll OTP via the browser flow, or drop the requirement |
 
 Clear pending actions from the console (**Users** → select user → **Details** →
@@ -1193,13 +1213,14 @@ browser login flow.
 
 Expected when no token is sent. `/mcp` is permitted at the HTTP layer and
 authorization is enforced per tool by `@PreAuthorize`, so an anonymous `tools/call`
-comes back as a JSON-RPC error with `isError: true` rather than an HTTP 401. An
+comes back as an ordinary tool result with `isError: true`, not a JSON-RPC
+error and not an HTTP 401. An
 anonymous `tools/list` succeeding is also expected.
 
 **`unauthorized_client` or `Client not allowed for direct access grants`:**
 
 - Enable **Direct access grants** on `solr-mcp-client`. Clients created through
-  the Admin REST API have it off by default
+  the Admin REST API without a `protocol` field have it off by default
 
 **"Unable to resolve issuer":**
 
@@ -1214,6 +1235,12 @@ anonymous `tools/list` succeeding is also expected.
   `http://localhost:6274,http://127.0.0.1:6274`)
 
 **Token doesn't contain roles:**
+
+- A realm that declares its own `clientScopes`, such as the shipped
+  `keycloak/solr-mcp-realm.json`, has no built-in `roles` scope, and that scope
+  is what emits `realm_access`. Add a client scope with a **User Realm Role**
+  mapper (token claim name `realm_access.roles`, multivalued, added to the access
+  token) and make it a default scope of the client
 
 - Verify the user has roles assigned in Keycloak
 - Check the token contents at https://jwt.io
@@ -1248,7 +1275,7 @@ curl http://localhost:8180/realms/solr-mcp/.well-known/openid-configuration | jq
 **Check what resource URI the MCP server expects:**
 
 ```bash
-curl -s http://localhost:8080/.well-known/oauth-protected-resource | jq
+curl -s http://localhost:8080/.well-known/oauth-protected-resource/mcp | jq
 ```
 
 **Check whether an account can obtain a token:**
