@@ -79,8 +79,9 @@ class MethodSecurityEnforcementTest {
     assertThrows(
         AuthenticationCredentialsNotFoundException.class,
         () -> collectionService.listCollections(),
-        "list-collections carries @PreAuthorize(McpAuthorities.READ) and was called with no "
-            + "authentication, so method security must reject it.");
+        """
+        list-collections carries @PreAuthorize(McpAuthorities.READ) and was called with no \
+        authentication, so method security must reject it.""");
   }
 
   /**
