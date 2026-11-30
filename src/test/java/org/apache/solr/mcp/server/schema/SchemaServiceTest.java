@@ -672,7 +672,6 @@ class SchemaServiceTest {
   }
 
   /** The JSON body of the single Schema API request the service sent. */
-  /** The Schema API request body sent to Solr, as JSON. */
   private JsonContent capturedBody() throws Exception {
     ArgumentCaptor<SolrRequest> captor = ArgumentCaptor.forClass(SolrRequest.class);
     verify(solrClient).request(captor.capture(), eq("col"));
