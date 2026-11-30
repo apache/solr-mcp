@@ -679,7 +679,7 @@ class SchemaServiceTest {
     response.add("fields", fields);
     when(solrClient.request(any(LukeRequest.class), eq(COLLECTION))).thenReturn(response);
 
-    List<IndexedField> listing = new SchemaService(solrClient, jsonMapper).listFields(COLLECTION);
+    List<IndexedField> listing = schemaService.listFields(COLLECTION);
 
     assertEquals(3_000_000_000L, listing.getFirst().docs());
     assertThat(new JsonContent(jsonMapper.writeValueAsString(listing)))
