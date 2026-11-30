@@ -27,6 +27,7 @@ import org.apache.solr.client.solrj.request.ConfigSetAdminRequest;
 import org.apache.solr.client.solrj.response.CollectionAdminResponse;
 import org.apache.solr.client.solrj.response.ConfigSetAdminResponse;
 import org.apache.solr.mcp.server.util.McpResults;
+import org.apache.solr.mcp.server.util.ResourceErrors;
 import org.apache.solr.mcp.server.util.SolrCalls;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -56,7 +57,7 @@ public class ClusterService {
   private static final Logger logger = LoggerFactory.getLogger(ClusterService.class);
 
   /** The fixed error text of a failed read of the {@code solr://cluster/status} resource. */
-  static final String CLUSTER_STATUS_RESOURCE_ERROR =
+  public static final String CLUSTER_STATUS_RESOURCE_ERROR =
       """
       Failed to read the Solr cluster status. Retry later; if it persists, \
       ask the operator to check Solr availability and the server logs.""";
@@ -171,8 +172,8 @@ public class ClusterService {
    *
    * @param request the read request, whose URI the result echoes
    * @return the cluster status as one {@code application/json} resource content
-   * @throws IllegalStateException with {@link #CLUSTER_STATUS_RESOURCE_ERROR} if the status cannot
-   *     be read or serialized
+   * @throws io.modelcontextprotocol.spec.McpError an internal error with {@link
+   *     #CLUSTER_STATUS_RESOURCE_ERROR} if the status cannot be read or serialized
    */
   @PreAuthorize("isAuthenticated()")
   @McpResource(
@@ -186,13 +187,12 @@ public class ClusterService {
           request.uri(), jsonMapper.writeValueAsString(getClusterStatus(null)));
     } catch (IllegalArgumentException | IllegalStateException _) {
       // SolrCalls' translation of a failed request; SolrCalls has already logged the cause.
-      throw new IllegalStateException(CLUSTER_STATUS_RESOURCE_ERROR);
+      throw ResourceErrors.internalError(CLUSTER_STATUS_RESOURCE_ERROR);
     } catch (Exception e) {
-      // Deliberately no cause: MCP reports the root cause's message to the client,
-      // and Solr and SolrJ failure text can carry internal host names, URLs and
-      // paths. The log is the sole record of the cause.
+      // Fixed text only: Solr and SolrJ failure text can carry internal host names,
+      // URLs and paths. The log is the sole record of the cause.
       logger.error("Failed to get the cluster status for the cluster status resource", e);
-      throw new IllegalStateException(CLUSTER_STATUS_RESOURCE_ERROR);
+      throw ResourceErrors.internalError(CLUSTER_STATUS_RESOURCE_ERROR);
     }
   }
 }

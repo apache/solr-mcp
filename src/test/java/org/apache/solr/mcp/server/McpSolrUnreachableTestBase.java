@@ -26,6 +26,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Stream;
+import org.apache.solr.mcp.server.cluster.ClusterService;
 import org.apache.solr.mcp.server.collection.CollectionService;
 import org.apache.solr.mcp.server.schema.SchemaService;
 import org.junit.jupiter.api.DynamicTest;
@@ -116,6 +117,7 @@ public abstract class McpSolrUnreachableTestBase {
   @TestFactory
   Stream<DynamicTest> everyResourceReportsUnreachableSolrAsAnInternalError() {
     return Map.of(
+            "solr://cluster/status", ClusterService.CLUSTER_STATUS_RESOURCE_ERROR,
             "solr://collections", CollectionService.COLLECTIONS_RESOURCE_ERROR,
             "solr://films/schema", SchemaService.SCHEMA_RESOURCE_ERROR,
             "solr://films/fields", SchemaService.FIELDS_RESOURCE_ERROR)
