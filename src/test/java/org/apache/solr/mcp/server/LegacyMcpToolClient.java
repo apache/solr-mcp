@@ -19,7 +19,11 @@ package org.apache.solr.mcp.server;
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.McpSyncClient;
 import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
+import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema.CallToolRequest;
+import io.modelcontextprotocol.spec.McpSchema.JSONRPCResponse.JSONRPCError;
+import io.modelcontextprotocol.spec.McpSchema.ReadResourceRequest;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.IntSupplier;
@@ -75,6 +79,31 @@ public final class LegacyMcpToolClient implements AutoCloseable {
   public Map<String, Object> callTool(String name, Map<String, Object> arguments) {
     return JSON.convertValue(
         client().callTool(new CallToolRequest(name, arguments)), new TypeReference<>() {});
+  }
+
+  /**
+   * The JSON-RPC {@code error} object of a {@code resources/read} that must fail: its {@code code},
+   * {@code message} and, when present, {@code data}.
+   *
+   * @throws AssertionError if the read succeeds
+   */
+  public Map<String, Object> readResourceError(String uri) {
+    try {
+      client().readResource(new ReadResourceRequest(uri));
+    } catch (McpError failure) {
+      JSONRPCError error = failure.getJsonRpcError();
+      if (error == null) {
+        throw new AssertionError("Expected a JSON-RPC error from " + uri, failure);
+      }
+      Map<String, Object> fields = new LinkedHashMap<>();
+      fields.put("code", error.code());
+      fields.put("message", error.message());
+      if (error.data() != null) {
+        fields.put("data", JSON.convertValue(error.data(), new TypeReference<Object>() {}));
+      }
+      return fields;
+    }
+    throw new AssertionError("Expected reading " + uri + " to fail");
   }
 
   @Override

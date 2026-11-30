@@ -35,6 +35,7 @@ import org.apache.solr.client.solrj.response.LukeResponse;
 import org.apache.solr.common.luke.FieldFlag;
 import org.apache.solr.mcp.server.util.McpResults;
 import org.apache.solr.mcp.server.util.PromptNames;
+import org.apache.solr.mcp.server.util.ResourceErrors;
 import org.apache.solr.mcp.server.util.SolrCalls;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -123,12 +124,20 @@ public class SchemaService {
 
   private static final Logger logger = LoggerFactory.getLogger(SchemaService.class);
 
-  static final String SCHEMA_RESOURCE_ERROR =
+  /**
+   * The fixed error text of {@code solr://{collection}/schema} for any failure but a missing
+   * collection.
+   */
+  public static final String SCHEMA_RESOURCE_ERROR =
       """
       Failed to retrieve the schema. Hint: call list-collections to check \
       the collection name; if it persists, ask the operator to check the server logs.""";
 
-  static final String FIELDS_RESOURCE_ERROR =
+  /**
+   * The fixed error text of {@code solr://{collection}/fields} for any failure but a missing
+   * collection.
+   */
+  public static final String FIELDS_RESOURCE_ERROR =
       """
       Failed to list the fields. Hint: call list-collections to check \
       the collection name; if it persists, ask the operator to check the server logs.""";
@@ -150,6 +159,8 @@ public class SchemaService {
 
   private final JsonMapper jsonMapper;
 
+  private final ResourceErrors resourceErrors;
+
   /**
    * Constructs a new SchemaService with the required dependencies.
    *
@@ -159,11 +170,14 @@ public class SchemaService {
    *
    * @param solrClient the SolrJ client instance for communicating with Solr
    * @param jsonMapper the Jackson JsonMapper for JSON serialization
+   * @param resourceErrors the resource errors of the MCP revision the server speaks
    * @see SolrClient
    */
-  public SchemaService(SolrClient solrClient, JsonMapper jsonMapper) {
+  public SchemaService(
+      SolrClient solrClient, JsonMapper jsonMapper, ResourceErrors resourceErrors) {
     this.solrClient = solrClient;
     this.jsonMapper = jsonMapper;
+    this.resourceErrors = resourceErrors;
   }
 
   /**
@@ -176,7 +190,8 @@ public class SchemaService {
    * @param request the read request, whose URI the result echoes
    * @param collection the name of the collection to retrieve schema for
    * @return the schema as one {@code application/json} resource content
-   * @throws IllegalStateException with {@link #SCHEMA_RESOURCE_ERROR} if the schema cannot be
+   * @throws io.modelcontextprotocol.spec.McpError the not-found error when the collection does not
+   *     exist, or an internal error with {@link #SCHEMA_RESOURCE_ERROR} if the schema cannot be
    *     retrieved or serialized
    */
   @PreAuthorize("isAuthenticated()")
@@ -190,15 +205,16 @@ public class SchemaService {
     try {
       return McpResults.jsonResource(
           request.uri(), jsonMapper.writeValueAsString(getSchema(collection)));
+    } catch (SolrCalls.NotFoundException notFound) {
+      throw resourceErrors.notFound(request.uri(), notFound.getMessage());
     } catch (IllegalArgumentException | IllegalStateException _) {
       // SolrCalls' translation of a failed request; SolrCalls has already logged the cause.
-      throw new IllegalStateException(SCHEMA_RESOURCE_ERROR);
+      throw ResourceErrors.internalError(SCHEMA_RESOURCE_ERROR);
     } catch (Exception e) {
-      // Deliberately no cause: MCP reports the root cause's message to the client,
-      // and Solr and SolrJ failure text can carry internal host names, URLs and
-      // paths. The log is the sole record of the cause.
+      // Fixed text only: Solr and SolrJ failure text can carry internal host names,
+      // URLs and paths. The log is the sole record of the cause.
       logger.error("Failed to get schema for collection: {}", collection, e);
-      throw new IllegalStateException(SCHEMA_RESOURCE_ERROR);
+      throw ResourceErrors.internalError(SCHEMA_RESOURCE_ERROR);
     }
   }
 
@@ -294,7 +310,8 @@ public class SchemaService {
    * @param request the read request, whose URI the result echoes
    * @param collection the collection to list fields for
    * @return the field listing as one {@code application/json} resource content
-   * @throws IllegalStateException with {@link #FIELDS_RESOURCE_ERROR} if the fields cannot be
+   * @throws io.modelcontextprotocol.spec.McpError the not-found error when the collection does not
+   *     exist, or an internal error with {@link #FIELDS_RESOURCE_ERROR} if the fields cannot be
    *     listed or serialized
    */
   @PreAuthorize("isAuthenticated()")
@@ -308,14 +325,15 @@ public class SchemaService {
     try {
       return McpResults.jsonResource(
           request.uri(), jsonMapper.writeValueAsString(listFields(collection)));
+    } catch (SolrCalls.NotFoundException notFound) {
+      throw resourceErrors.notFound(request.uri(), notFound.getMessage());
     } catch (IllegalArgumentException | IllegalStateException _) {
       // SolrCalls' translation of a failed request; SolrCalls has already logged the cause.
-      throw new IllegalStateException(FIELDS_RESOURCE_ERROR);
+      throw ResourceErrors.internalError(FIELDS_RESOURCE_ERROR);
     } catch (Exception e) {
-      // No cause, for the same reason as getSchemaResource: Solr failure text can
-      // carry internal host names and URLs.
+      // Fixed text only, for the same reason as getSchemaResource.
       logger.error("Failed to list fields for collection: {}", collection, e);
-      throw new IllegalStateException(FIELDS_RESOURCE_ERROR);
+      throw ResourceErrors.internalError(FIELDS_RESOURCE_ERROR);
     }
   }
 
