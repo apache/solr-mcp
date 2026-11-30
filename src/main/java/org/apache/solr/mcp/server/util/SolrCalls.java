@@ -26,6 +26,7 @@ import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.common.SolrErrorWrappingException;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.util.Utils;
+import org.apache.solr.mcp.server.solrj.SolrCalls.SolrCall;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -168,24 +169,6 @@ public final class SolrCalls {
   private static final int FIRST_CLIENT_ERROR = 400;
 
   private static final int LAST_CLIENT_ERROR = 499;
-
-  /**
-   * A call to Solr, which may fail with SolrJ's checked exceptions.
-   *
-   * @param <T> what the call returns
-   */
-  @FunctionalInterface
-  public interface SolrCall<T> {
-
-    /**
-     * Makes the call.
-     *
-     * @return the call's result
-     * @throws SolrServerException if SolrJ could not complete the request
-     * @throws IOException if the request failed on the wire
-     */
-    T call() throws SolrServerException, IOException;
-  }
 
   /** Chooses a hint to follow Solr's reason for a request Solr refused (a 4xx other than 404). */
   @FunctionalInterface

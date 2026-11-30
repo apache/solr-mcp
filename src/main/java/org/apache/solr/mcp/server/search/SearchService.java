@@ -545,7 +545,7 @@ public class SearchService {
    * @param <T> what the call returns
    * @return the call's result
    */
-  private static <T> T callSolr(String collection, SolrCalls.SolrCall<T> call) {
+  private static <T> T callSolr(String collection, SolrCall<T> call) {
     return SolrCalls.call(
         SEARCH_FAILED,
         SolrCalls.collectionNotFound(collection),

@@ -32,6 +32,7 @@ import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.common.SolrErrorWrappingException;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.util.NamedList;
+import org.apache.solr.mcp.server.solrj.SolrCalls.SolrCall;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -123,7 +124,7 @@ class SolrCallsTest {
     return thrown;
   }
 
-  /** Throws one of the exceptions a {@link SolrCalls.SolrCall} may throw. */
+  /** Throws one of the exceptions a {@link SolrCall} may throw. */
   private static void throwAs(Exception failure) throws SolrServerException, IOException {
     switch (failure) {
       case SolrServerException solrServerException -> throw solrServerException;
