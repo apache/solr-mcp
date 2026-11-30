@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import io.modelcontextprotocol.spec.McpSchema;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -219,6 +220,65 @@ public final class McpToolFailures {
             text.contains(forbidden),
             () -> tool + ": the error text must not contain " + forbidden + ": " + text);
       }
+    }
+  }
+
+  /** Text that names the server's own classes, which a resource error must never carry. */
+  private static final List<String> FORBIDDEN_RESOURCE_TEXT =
+      List.of("org.apache.solr", "Error invoking", "Error from server at", "http://", "https://");
+
+  /**
+   * Asserts a failed {@code resources/read} on the 2025 revisions. Spring AI 2.1.0 wraps whatever a
+   * resource method throws: its callback catches the reflective call's {@code
+   * InvocationTargetException} and tests that, not its cause, for an {@code McpError}, so every
+   * failure reaches the client as {@code -32602} with {@code "Error invoking resource method ... in
+   * <class>"} in front of the server's text. This checks what the server still controls there: its
+   * own text, and no Solr URL or host. When Spring AI passes the {@code McpError} through, the code
+   * changes and this fails, so the 2025 subclasses can assert the codes {@link
+   * org.apache.solr.mcp.server.util.ResourceErrors} sets.
+   *
+   * @param uri the URI that was read
+   * @param error the JSON-RPC {@code error} object
+   * @param expectedText text the message must contain
+   */
+  public static void assertWrappedResourceError(
+      String uri, Map<String, Object> error, String expectedText) {
+    assertEquals(
+        McpSchema.ErrorCodes.INVALID_PARAMS,
+        ((Number) error.get("code")).intValue(),
+        () -> uri + ": " + error);
+    String message = String.valueOf(error.get("message"));
+    assertTrue(message.contains(expectedText), () -> uri + ": " + message);
+    for (String forbidden : FORBIDDEN_TEXT) {
+      assertFalse(message.contains(forbidden), () -> uri + " leaks " + forbidden + ": " + message);
+    }
+  }
+
+  /**
+   * Asserts a failed {@code resources/read}'s JSON-RPC error: its code, a message that contains
+   * {@code expectedText} and none of SolrJ's or the server's internals, and, for a not-found error,
+   * the requested URI as {@code data.uri}.
+   *
+   * @param uri the URI that was read
+   * @param error the JSON-RPC {@code error} object
+   * @param expectedCode the code the MCP revision asks for
+   * @param expectedText text the message must contain
+   * @param expectUri whether {@code data.uri} must be the requested URI
+   */
+  public static void assertResourceError(
+      String uri,
+      Map<String, Object> error,
+      int expectedCode,
+      String expectedText,
+      boolean expectUri) {
+    assertEquals(expectedCode, ((Number) error.get("code")).intValue(), () -> uri + ": " + error);
+    String message = String.valueOf(error.get("message"));
+    assertTrue(message.contains(expectedText), () -> uri + ": " + message);
+    for (String forbidden : FORBIDDEN_RESOURCE_TEXT) {
+      assertFalse(message.contains(forbidden), () -> uri + " leaks " + forbidden + ": " + message);
+    }
+    if (expectUri) {
+      assertEquals(Map.of("uri", uri), error.get("data"), () -> uri + ": " + error);
     }
   }
 }

@@ -16,9 +16,11 @@
  */
 package org.apache.solr.mcp.server.modern;
 
+import io.modelcontextprotocol.spec.McpSchema;
 import java.util.List;
 import java.util.Map;
 import org.apache.solr.mcp.server.McpSolrUnreachableTestBase;
+import org.apache.solr.mcp.server.McpToolFailures;
 import org.junit.jupiter.api.Tag;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -53,5 +55,17 @@ class McpModernSolrUnreachableIntegrationTest extends McpSolrUnreachableTestBase
   protected Map<String, Object> callTool(String name, Map<String, Object> arguments)
       throws Exception {
     return tools.callTool(name, arguments);
+  }
+
+  @Override
+  protected Map<String, Object> readResourceError(String uri) throws Exception {
+    return tools.readResourceError(uri);
+  }
+
+  /** 2026-07-28: {@code -32603} with the fixed text, and no internals. */
+  @Override
+  protected void assertResourceFailure(String uri, Map<String, Object> error, String fixedText) {
+    McpToolFailures.assertResourceError(
+        uri, error, McpSchema.ErrorCodes.INTERNAL_ERROR, fixedText, false);
   }
 }

@@ -25,8 +25,10 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
+import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema.CompleteRequest;
 import io.modelcontextprotocol.spec.McpSchema.CompleteResult;
+import io.modelcontextprotocol.spec.McpSchema.ErrorCodes;
 import io.modelcontextprotocol.spec.McpSchema.ReadResourceRequest;
 import java.io.IOException;
 import java.lang.reflect.Method;
@@ -832,11 +834,11 @@ class CollectionServiceTest {
 
     ReadResourceRequest request = new ReadResourceRequest(COLLECTIONS_URI);
 
-    IllegalStateException e =
-        assertThrows(
-            IllegalStateException.class, () -> collectionService.getCollectionsResource(request));
+    McpError e =
+        assertThrows(McpError.class, () -> collectionService.getCollectionsResource(request));
 
-    assertEquals(CollectionService.COLLECTIONS_RESOURCE_ERROR, e.getMessage());
+    assertEquals(ErrorCodes.INTERNAL_ERROR, e.getJsonRpcError().code());
+    assertEquals(CollectionService.COLLECTIONS_RESOURCE_ERROR, e.getJsonRpcError().message());
     assertNull(e.getCause());
   }
 

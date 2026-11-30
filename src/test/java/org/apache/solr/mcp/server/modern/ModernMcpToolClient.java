@@ -17,6 +17,7 @@
 package org.apache.solr.mcp.server.modern;
 
 import static org.apache.solr.mcp.server.modern.ModernMcpRequests.PROTOCOL_VERSION;
+import static org.apache.solr.mcp.server.modern.ModernMcpRequests.parse;
 import static org.apache.solr.mcp.server.modern.ModernMcpRequests.request;
 import static org.apache.solr.mcp.server.modern.ModernMcpRequests.result;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -57,6 +58,13 @@ final class ModernMcpToolClient {
    */
   private Map<String, Object> call(String method, Map<String, Object> params, @Nullable String name)
       throws Exception {
+    HttpResponse<String> response = send(method, params, name);
+    assertEquals(200, response.statusCode(), () -> method + " failed: " + response.body());
+    return result(response.body());
+  }
+
+  private HttpResponse<String> send(
+      String method, Map<String, Object> params, @Nullable String name) throws Exception {
     HttpRequest.Builder builder =
         HttpRequest.newBuilder(URI.create("http://localhost:" + port.getAsInt() + "/mcp"))
             .header("Content-Type", "application/json")
@@ -67,10 +75,7 @@ final class ModernMcpToolClient {
     if (name != null) {
       builder.header("Mcp-Name", name);
     }
-    HttpResponse<String> response =
-        http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-    assertEquals(200, response.statusCode(), () -> method + " failed: " + response.body());
-    return result(response.body());
+    return http.send(builder.build(), HttpResponse.BodyHandlers.ofString());
   }
 
   /** The {@code tools} array of a {@code tools/list} result. */
@@ -82,5 +87,20 @@ final class ModernMcpToolClient {
   /** The result object of a {@code tools/call}. */
   Map<String, Object> callTool(String name, Map<String, Object> arguments) throws Exception {
     return call("tools/call", Map.of("name", name, "arguments", arguments), name);
+  }
+
+  /**
+   * The JSON-RPC {@code error} object of a {@code resources/read} that must fail.
+   *
+   * @throws AssertionError if the response has no {@code error}
+   */
+  @SuppressWarnings("unchecked")
+  Map<String, Object> readResourceError(String uri) throws Exception {
+    HttpResponse<String> response = send("resources/read", Map.of("uri", uri), uri);
+    Object error = parse(response.body()).get("error");
+    if (!(error instanceof Map<?, ?>)) {
+      throw new AssertionError("Expected a JSON-RPC error from " + uri + ": " + response.body());
+    }
+    return (Map<String, Object>) error;
   }
 }

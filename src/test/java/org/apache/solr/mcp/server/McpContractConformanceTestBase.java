@@ -154,6 +154,17 @@ public abstract class McpContractConformanceTestBase {
   protected abstract Map<String, Object> callTool(String name, Map<String, Object> arguments)
       throws Exception;
 
+  /** The JSON-RPC {@code error} object of a {@code resources/read} that must fail. */
+  protected abstract Map<String, Object> readResourceError(String uri) throws Exception;
+
+  /**
+   * Asserts the error of reading a resource of a collection that does not exist.
+   *
+   * @param uri the URI that was read
+   * @param error the JSON-RPC {@code error} object
+   */
+  protected abstract void assertResourceNotFound(String uri, Map<String, Object> error);
+
   @BeforeAll
   void createCollectionAndAlias() throws Exception {
     Map<String, Object> created = callTool("create-collection", Map.of(NAME, COLLECTION));
@@ -263,6 +274,17 @@ public abstract class McpContractConformanceTestBase {
                                 callTool(tool, McpToolFailures.MISSING_TARGET_ARGUMENTS.get(tool)),
                                 COLLECTION_NOT_FOUND,
                                 McpToolFailures.missingTargetText(tool))));
+  }
+
+  /** A resource of a collection that does not exist is a JSON-RPC error naming the hint. */
+  @TestFactory
+  Stream<DynamicTest> everyCollectionResourceOfAMissingCollectionIsNotFound() {
+    return Stream.of("schema", "fields")
+        .map(resource -> "solr://" + McpToolFailures.MISSING_COLLECTION + "/" + resource)
+        .map(
+            uri ->
+                DynamicTest.dynamicTest(
+                    uri, () -> assertResourceNotFound(uri, readResourceError(uri))));
   }
 
   @SuppressWarnings("unchecked")
