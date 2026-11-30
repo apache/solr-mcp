@@ -37,6 +37,7 @@ import org.apache.solr.common.SolrException;
 import org.apache.solr.common.params.DisMaxParams;
 import org.apache.solr.common.params.FacetParams;
 import org.apache.solr.common.util.JsonTextWriter;
+import org.apache.solr.mcp.server.solrj.SolrCalls.SolrCall;
 import org.apache.solr.mcp.server.util.McpResults;
 import org.apache.solr.mcp.server.util.PromptNames;
 import org.jspecify.annotations.Nullable;
@@ -216,16 +217,6 @@ public class SearchService {
 
   /** Separates the new name from the field in an {@code fl} rename such as {@code title:name_s}. */
   private static final char RENAME_SEPARATOR = ':';
-
-  /**
-   * A call to Solr whose failures {@link #callSolr} turns into safe, actionable errors.
-   *
-   * @param <T> what the call returns
-   */
-  @FunctionalInterface
-  private interface SolrCall<T> {
-    T call() throws SolrServerException, IOException;
-  }
 
   private final SolrClient solrClient;
 
