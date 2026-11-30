@@ -23,6 +23,8 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.when;
 
+import io.modelcontextprotocol.spec.McpError;
+import io.modelcontextprotocol.spec.McpSchema.ErrorCodes;
 import io.modelcontextprotocol.spec.McpSchema.ReadResourceRequest;
 import java.io.IOException;
 import java.util.List;
@@ -258,8 +260,13 @@ class ClusterServiceTest {
     ReadResourceRequest request = new ReadResourceRequest(CLUSTER_STATUS_URI);
 
     assertThatThrownBy(() -> clusterService.getClusterStatusResource(request))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage(ClusterService.CLUSTER_STATUS_RESOURCE_ERROR)
+        .isInstanceOfSatisfying(
+            McpError.class,
+            error -> {
+              assertThat(error.getJsonRpcError().code()).isEqualTo(ErrorCodes.INTERNAL_ERROR);
+              assertThat(error.getJsonRpcError().message())
+                  .isEqualTo(ClusterService.CLUSTER_STATUS_RESOURCE_ERROR);
+            })
         .hasNoCause();
   }
 
@@ -270,8 +277,13 @@ class ClusterServiceTest {
     ReadResourceRequest request = new ReadResourceRequest(CLUSTER_STATUS_URI);
 
     assertThatThrownBy(() -> clusterService.getClusterStatusResource(request))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage(ClusterService.CLUSTER_STATUS_RESOURCE_ERROR)
+        .isInstanceOfSatisfying(
+            McpError.class,
+            error -> {
+              assertThat(error.getJsonRpcError().code()).isEqualTo(ErrorCodes.INTERNAL_ERROR);
+              assertThat(error.getJsonRpcError().message())
+                  .isEqualTo(ClusterService.CLUSTER_STATUS_RESOURCE_ERROR);
+            })
         .hasNoCause();
   }
 
