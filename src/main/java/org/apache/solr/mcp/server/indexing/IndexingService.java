@@ -305,7 +305,7 @@ public class IndexingService {
       throws IOException, SolrServerException {
     request.setAction(AbstractUpdateRequest.ACTION.COMMIT, false, true, true);
     request.process(solrClient, collection);
-    return IndexingResult.forwarded(collection, format);
+    return new IndexingResult(collection, format, null, null, null, null);
   }
 
   /**
@@ -404,7 +404,7 @@ public class IndexingService {
     for (SolrInputDocument document : accepted) {
       fieldNames.addAll(document.getFieldNames());
     }
-    return IndexingResult.parsed(
+    return new IndexingResult(
         collection,
         format,
         documents.size(),
