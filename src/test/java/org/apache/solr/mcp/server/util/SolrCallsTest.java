@@ -160,8 +160,19 @@ class SolrCallsTest {
         new RemoteSolrException(HOST, 404, EXPECTED_JSON + SOLR_NOT_FOUND_PAGE, null);
 
     assertThat(translated(notFound))
-        .isInstanceOf(IllegalArgumentException.class)
+        .isInstanceOf(SolrCalls.NotFoundException.class)
         .hasMessage(OPERATION + ": " + NOT_FOUND);
+  }
+
+  /** Only a 404 is a {@code NotFoundException}; another refusal is a plain argument error. */
+  @Test
+  void aBadRequestIsNotANotFound() {
+    final RemoteSolrException badRequest =
+        new RemoteSolrException(HOST, 400, EXPECTED_JSON + "<html>bad</html>", null);
+
+    assertThat(translated(badRequest))
+        .isInstanceOf(IllegalArgumentException.class)
+        .isNotInstanceOf(SolrCalls.NotFoundException.class);
   }
 
   @Test

@@ -57,4 +57,15 @@ class McpSolrUnreachableIntegrationTest extends McpSolrUnreachableTestBase {
   protected Map<String, Object> callTool(String name, Map<String, Object> arguments) {
     return tools.callTool(name, arguments);
   }
+
+  @Override
+  protected Map<String, Object> readResourceError(String uri) {
+    return tools.readResourceError(uri);
+  }
+
+  /** Spring AI wraps the internal error on this revision; see {@link McpToolFailures}. */
+  @Override
+  protected void assertResourceFailure(String uri, Map<String, Object> error, String fixedText) {
+    McpToolFailures.assertWrappedResourceError(uri, error, fixedText);
+  }
 }

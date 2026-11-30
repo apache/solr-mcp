@@ -19,11 +19,14 @@ package org.apache.solr.mcp.server.schema;
 import static org.apache.solr.mcp.server.McpResultAssertions.promptText;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import io.modelcontextprotocol.spec.McpError;
+import io.modelcontextprotocol.spec.McpSchema.ErrorCodes;
 import io.modelcontextprotocol.spec.McpSchema.ReadResourceRequest;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -39,10 +42,13 @@ import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.request.LukeRequest;
 import org.apache.solr.client.solrj.request.schema.SchemaRequest;
 import org.apache.solr.client.solrj.request.schema.SchemaRequest.MultiUpdate;
+import org.apache.solr.common.SolrException;
 import org.apache.solr.common.luke.FieldFlag;
 import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.common.util.SimpleOrderedMap;
+import org.apache.solr.mcp.server.util.ResourceErrors;
+import org.apache.solr.mcp.server.util.SolrCalls;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -79,13 +85,14 @@ class SchemaServiceTest {
 
   @BeforeEach
   void setUp() {
-    schemaService = new SchemaService(solrClient, jsonMapper);
+    schemaService = new SchemaService(solrClient, jsonMapper, ResourceErrors.forLegacyRevisions());
   }
 
   @Test
   void testSchemaService_InstantiatesCorrectly() {
     // Given/When
-    SchemaService service = new SchemaService(solrClient, jsonMapper);
+    SchemaService service =
+        new SchemaService(solrClient, jsonMapper, ResourceErrors.forLegacyRevisions());
 
     // Then
     assertNotNull(service, "SchemaService should be instantiated correctly");
@@ -114,7 +121,9 @@ class SchemaServiceTest {
     response.add("schema", schema);
     when(solrClient.request(any(SchemaRequest.class), eq("c"))).thenReturn(response);
 
-    CollectionSchema result = new SchemaService(solrClient, jsonMapper).getSchema("c");
+    CollectionSchema result =
+        new SchemaService(solrClient, jsonMapper, ResourceErrors.forLegacyRevisions())
+            .getSchema("c");
 
     CollectionSchema.Field genre = result.fields().getFirst();
     assertEquals("genre", genre.name());
@@ -169,7 +178,10 @@ class SchemaServiceTest {
     when(solrClient.request(any(SchemaRequest.class), eq("c"))).thenReturn(response);
 
     CollectionSchema.FieldType result =
-        new SchemaService(solrClient, jsonMapper).getSchema("c").fieldTypes().getFirst();
+        new SchemaService(solrClient, jsonMapper, ResourceErrors.forLegacyRevisions())
+            .getSchema("c")
+            .fieldTypes()
+            .getFirst();
 
     assertEquals("solr.TextField", result.className());
     assertEquals(true, result.multiValued());
@@ -252,14 +264,50 @@ class SchemaServiceTest {
     ReadResourceRequest request = new ReadResourceRequest("solr://" + collectionName + "/schema");
 
     // When
-    IllegalStateException e =
+    McpError e =
         assertThrows(
-            IllegalStateException.class,
-            () -> schemaService.getSchemaResource(request, collectionName));
+            McpError.class, () -> schemaService.getSchemaResource(request, collectionName));
 
-    // Then the client gets the fixed message, never the Solr failure text
-    assertEquals(SchemaService.SCHEMA_RESOURCE_ERROR, e.getMessage());
+    // Then the client gets an internal error with the fixed message, never the Solr failure text
+    assertEquals(ErrorCodes.INTERNAL_ERROR, e.getJsonRpcError().code());
+    assertEquals(SchemaService.SCHEMA_RESOURCE_ERROR, e.getJsonRpcError().message());
     assertNull(e.getCause());
+  }
+
+  @Test
+  void testGetSchemaResource_MissingCollection_ReportsResourceNotFound() throws Exception {
+    final String uri = "solr://missing/schema";
+    when(solrClient.request(any(SchemaRequest.class), eq("missing")))
+        .thenThrow(new SolrException(SolrException.ErrorCode.NOT_FOUND, "not found"));
+
+    McpError e =
+        assertThrows(
+            McpError.class,
+            () -> schemaService.getSchemaResource(new ReadResourceRequest(uri), "missing"));
+
+    assertEquals(ErrorCodes.RESOURCE_NOT_FOUND, e.getJsonRpcError().code());
+    assertEquals(Map.of("uri", uri), e.getJsonRpcError().data());
+    assertTrue(e.getJsonRpcError().message().contains(SolrCalls.LIST_COLLECTIONS_HINT));
+  }
+
+  @Test
+  void testGetFieldsResource_MissingCollectionOnTheModernRevision_ReportsInvalidParams()
+      throws Exception {
+    final String uri = "solr://missing/fields";
+    when(solrClient.request(any(), eq("missing")))
+        .thenThrow(new SolrException(SolrException.ErrorCode.NOT_FOUND, "not found"));
+    SchemaService modern =
+        new SchemaService(solrClient, jsonMapper, ResourceErrors.forModernRevision());
+
+    McpError e =
+        assertThrows(
+            McpError.class,
+            () -> modern.getFieldsResource(new ReadResourceRequest(uri), "missing"));
+
+    assertEquals(
+        io.modelcontextprotocol.modern.McpSchema.ErrorCodes.INVALID_PARAMS,
+        e.getJsonRpcError().code());
+    assertEquals(Map.of("uri", uri), e.getJsonRpcError().data());
   }
 
   @Test
@@ -276,7 +324,8 @@ class SchemaServiceTest {
   @Test
   void testConstructor() {
     // Test that constructor properly initializes the service
-    SchemaService service = new SchemaService(solrClient, jsonMapper);
+    SchemaService service =
+        new SchemaService(solrClient, jsonMapper, ResourceErrors.forLegacyRevisions());
     assertNotNull(service);
   }
 
@@ -589,7 +638,9 @@ class SchemaServiceTest {
     response.add("fields", fields);
     response.add("info", info);
     when(solrClient.request(any(LukeRequest.class), eq(COLLECTION))).thenReturn(response);
-    List<IndexedField> listing = new SchemaService(solrClient, jsonMapper).listFields(COLLECTION);
+    List<IndexedField> listing =
+        new SchemaService(solrClient, jsonMapper, ResourceErrors.forLegacyRevisions())
+            .listFields(COLLECTION);
 
     IndexedField field = listing.getFirst();
     assertEquals("genre_s", field.name());

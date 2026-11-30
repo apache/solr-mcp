@@ -43,6 +43,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.apache.solr.mcp.server.util.SolrCalls;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.AutoClose;
 import org.junit.jupiter.api.BeforeAll;
@@ -1332,7 +1333,7 @@ public abstract class McpClientIntegrationTestBase {
                 mcpClient.readResource(
                     new ReadResourceRequest("solr://no_such_collection_xyz/schema")));
     String text = e.getMessage() + " " + e.getJsonRpcError();
-    assertTrue(text.contains("Failed to retrieve the schema"), text);
+    assertTrue(text.contains(SolrCalls.LIST_COLLECTIONS_HINT), text);
     assertFalse(text.contains("Error from server"), text);
     assertFalse(text.contains("http://") || text.contains("https://"), text);
   }

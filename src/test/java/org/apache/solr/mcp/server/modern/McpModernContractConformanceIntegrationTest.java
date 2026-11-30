@@ -19,7 +19,9 @@ package org.apache.solr.mcp.server.modern;
 import java.util.List;
 import java.util.Map;
 import org.apache.solr.mcp.server.McpContractConformanceTestBase;
+import org.apache.solr.mcp.server.McpToolFailures;
 import org.apache.solr.mcp.server.TestcontainersConfiguration;
+import org.apache.solr.mcp.server.util.SolrCalls;
 import org.junit.jupiter.api.Tag;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -60,5 +62,21 @@ class McpModernContractConformanceIntegrationTest extends McpContractConformance
   protected Map<String, Object> callTool(String name, Map<String, Object> arguments)
       throws Exception {
     return tools.callTool(name, arguments);
+  }
+
+  @Override
+  protected Map<String, Object> readResourceError(String uri) throws Exception {
+    return tools.readResourceError(uri);
+  }
+
+  /** 2026-07-28: {@code -32602} with the URI as {@code data.uri}, and no internals. */
+  @Override
+  protected void assertResourceNotFound(String uri, Map<String, Object> error) {
+    McpToolFailures.assertResourceError(
+        uri,
+        error,
+        io.modelcontextprotocol.modern.McpSchema.ErrorCodes.INVALID_PARAMS,
+        SolrCalls.LIST_COLLECTIONS_HINT,
+        true);
   }
 }

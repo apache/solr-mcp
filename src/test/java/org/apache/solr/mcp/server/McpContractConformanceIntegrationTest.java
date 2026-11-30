@@ -18,6 +18,7 @@ package org.apache.solr.mcp.server;
 
 import java.util.List;
 import java.util.Map;
+import org.apache.solr.mcp.server.util.SolrCalls;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Tag;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -61,5 +62,16 @@ class McpContractConformanceIntegrationTest extends McpContractConformanceTestBa
   @Override
   protected Map<String, Object> callTool(String name, Map<String, Object> arguments) {
     return tools.callTool(name, arguments);
+  }
+
+  @Override
+  protected Map<String, Object> readResourceError(String uri) {
+    return tools.readResourceError(uri);
+  }
+
+  /** Spring AI wraps the not-found error on this revision; see {@link McpToolFailures}. */
+  @Override
+  protected void assertResourceNotFound(String uri, Map<String, Object> error) {
+    McpToolFailures.assertWrappedResourceError(uri, error, SolrCalls.LIST_COLLECTIONS_HINT);
   }
 }

@@ -204,6 +204,29 @@ public final class SolrCalls {
     String hintFor(int statusCode, String reason);
   }
 
+  /**
+   * The translation of a Solr 404: what the call named does not exist. It is an {@link
+   * IllegalArgumentException}, so a tool reports it like any other refused request, while a
+   * resource can tell it apart and report the MCP not-found error.
+   */
+  public static final class NotFoundException extends IllegalArgumentException {
+
+    private static final long serialVersionUID = 1L;
+
+    /** The same text as the superclass's message, which is never null here. */
+    private final String text;
+
+    NotFoundException(String message) {
+      super(message);
+      this.text = message;
+    }
+
+    @Override
+    public String getMessage() {
+      return text;
+    }
+  }
+
   private SolrCalls() {
     // Utility class - prevent instantiation
   }
@@ -298,7 +321,7 @@ public final class SolrCalls {
     }
     final int statusCode = solrFailure.code();
     if (statusCode == SolrException.ErrorCode.NOT_FOUND.code) {
-      return new IllegalArgumentException(lead + notFound);
+      return new NotFoundException(lead + notFound);
     }
     if (statusCode == SolrException.ErrorCode.UNAUTHORIZED.code
         || statusCode == SolrException.ErrorCode.FORBIDDEN.code) {

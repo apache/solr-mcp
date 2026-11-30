@@ -54,6 +54,7 @@ import org.apache.solr.mcp.server.collection.CollectionMetrics.QueryStats;
 import org.apache.solr.mcp.server.config.SolrConfigurationProperties;
 import org.apache.solr.mcp.server.util.McpResults;
 import org.apache.solr.mcp.server.util.PromptNames;
+import org.apache.solr.mcp.server.util.ResourceErrors;
 import org.apache.solr.mcp.server.util.SolrCalls;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -140,7 +141,8 @@ public class CollectionService {
 
   private static final Logger logger = LoggerFactory.getLogger(CollectionService.class);
 
-  static final String COLLECTIONS_RESOURCE_ERROR =
+  /** The fixed error text of {@code solr://collections} when the collections cannot be listed. */
+  public static final String COLLECTIONS_RESOURCE_ERROR =
       """
       Failed to list Solr collections. Retry later; if it persists, \
       ask the operator to check Solr availability and the server logs.""";
@@ -336,8 +338,8 @@ public class CollectionService {
    *
    * @param request the read request, whose URI the result echoes
    * @return the collection list as one {@code application/json} resource content
-   * @throws IllegalStateException with {@link #COLLECTIONS_RESOURCE_ERROR} if the collections
-   *     cannot be listed or serialized
+   * @throws io.modelcontextprotocol.spec.McpError an internal error with {@link
+   *     #COLLECTIONS_RESOURCE_ERROR} if the collections cannot be listed or serialized
    */
   @PreAuthorize("isAuthenticated()")
   @McpResource(
@@ -351,13 +353,12 @@ public class CollectionService {
           request.uri(), jsonMapper.writeValueAsString(listCollections()));
     } catch (IllegalArgumentException | IllegalStateException _) {
       // SolrCalls' translation of a failed listing; SolrCalls has already logged the cause.
-      throw new IllegalStateException(COLLECTIONS_RESOURCE_ERROR);
+      throw ResourceErrors.internalError(COLLECTIONS_RESOURCE_ERROR);
     } catch (Exception e) {
-      // Deliberately no cause: MCP reports the root cause's message to the client,
-      // and Solr and SolrJ failure text can carry internal host names, URLs and
-      // paths. The log is the sole record of the cause.
+      // Fixed text only: Solr and SolrJ failure text can carry internal host names,
+      // URLs and paths. The log is the sole record of the cause.
       logger.error("Failed to list collections for the collections resource", e);
-      throw new IllegalStateException(COLLECTIONS_RESOURCE_ERROR);
+      throw ResourceErrors.internalError(COLLECTIONS_RESOURCE_ERROR);
     }
   }
 

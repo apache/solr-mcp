@@ -26,6 +26,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Stream;
+import org.apache.solr.mcp.server.collection.CollectionService;
+import org.apache.solr.mcp.server.schema.SchemaService;
 import org.junit.jupiter.api.DynamicTest;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -74,6 +76,19 @@ public abstract class McpSolrUnreachableTestBase {
   protected abstract Map<String, Object> callTool(String name, Map<String, Object> arguments)
       throws Exception;
 
+  /** The JSON-RPC {@code error} object of a {@code resources/read} that must fail. */
+  protected abstract Map<String, Object> readResourceError(String uri) throws Exception;
+
+  /**
+   * Asserts the error of reading a resource while Solr is unreachable.
+   *
+   * @param uri the URI that was read
+   * @param error the JSON-RPC {@code error} object
+   * @param fixedText the resource's fixed error text
+   */
+  protected abstract void assertResourceFailure(
+      String uri, Map<String, Object> error, String fixedText);
+
   /** Every listed tool has arguments to call it with, so none drops out of the dynamic tests. */
   @Test
   void everyToolHasArgumentsForTheFailureChecks() throws Exception {
@@ -95,5 +110,26 @@ public abstract class McpSolrUnreachableTestBase {
                             callTool(tool, McpToolFailures.unreachableArguments(tool)),
                             SOLR_UNREACHABLE,
                             McpToolFailures.unreachableText())));
+  }
+
+  /** With Solr unreachable, every resource fails with its fixed text and no Solr internals. */
+  @TestFactory
+  Stream<DynamicTest> everyResourceReportsUnreachableSolrAsAnInternalError() {
+    return Map.of(
+            "solr://collections", CollectionService.COLLECTIONS_RESOURCE_ERROR,
+            "solr://films/schema", SchemaService.SCHEMA_RESOURCE_ERROR,
+            "solr://films/fields", SchemaService.FIELDS_RESOURCE_ERROR)
+        .entrySet()
+        .stream()
+        .sorted(Map.Entry.comparingByKey())
+        .map(
+            resource ->
+                DynamicTest.dynamicTest(
+                    resource.getKey(),
+                    () ->
+                        assertResourceFailure(
+                            resource.getKey(),
+                            readResourceError(resource.getKey()),
+                            resource.getValue())));
   }
 }
