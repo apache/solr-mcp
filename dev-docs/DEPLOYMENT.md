@@ -369,10 +369,10 @@ image. Changes it has already made in Solr do not roll back with it.
   startup. Restoring the previous environment and restarting the container reverts it.
 - **Changes the server made in Solr stay in Solr.** Documents indexed through
   `index-*-documents`, collections from `create-collection`, aliases from `create-alias`, and
-  fields or field types from `add-fields` and `add-field-types` persist after a rollback. The
-  server has no tool that removes documents, collections, fields or field types. Undo those
-  directly in Solr: the Collections API (`DELETE`, `DELETEALIAS`), a delete-by-query update, or
-  the Schema API (`delete-field`, `delete-field-type`). Removing a field that has data needs a
+  fields or field types from `add-fields` and `add-field-types` persist after a rollback.
+  `delete-alias` removes an alias. The server has no tool that removes documents, collections,
+  fields or field types, so undo those directly in Solr: the Collections API (`DELETE`), a
+  delete-by-query update, or the Schema API (`delete-field`, `delete-field-type`). Removing a field that has data needs a
   reindex. Snapshot or back up the collection before giving a new release write access.
 
 ### Using Kubernetes
