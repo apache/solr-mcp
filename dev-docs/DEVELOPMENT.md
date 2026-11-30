@@ -232,7 +232,7 @@ Tests run against the Solr image pinned as `test-image-solr` in `gradle/libs.ver
 endpoint was removed in Solr 10, so `getCacheMetrics()`/`getHandlerMetrics()` catch
 `RuntimeException` and return `null` — `caches`/`handlers` from `get-collection-stats`
 are therefore always absent on Solr 10 (a future migration to `/admin/metrics` will restore
-them). SolrJ is on 10.0.0; since the pinned test image is Solr 9.9, the standard
+them). SolrJ is on 10.1.0; since the pinned test image is Solr 9.9, the standard
 build runs a SolrJ 10 client against a Solr 9.9 server.
 
 ### Test with MCP Inspector
