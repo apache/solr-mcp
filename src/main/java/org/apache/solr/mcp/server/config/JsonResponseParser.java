@@ -18,8 +18,8 @@ package org.apache.solr.mcp.server.config;
 
 import java.io.InputStream;
 import java.util.ArrayList;
-import java.util.Collection;
 import java.util.List;
+import java.util.Set;
 import org.apache.solr.client.solrj.response.ResponseParser;
 import org.apache.solr.common.SolrDocument;
 import org.apache.solr.common.SolrDocumentList;
@@ -61,6 +61,12 @@ import tools.jackson.databind.json.JsonMapper;
  */
 class JsonResponseParser extends ResponseParser {
 
+  // Some Solr endpoints (notably /admin/ping) return JSON-encoded bodies with
+  // Content-Type: text/plain. Accept it so SolrJ does not reject otherwise-valid
+  // responses. SolrJ asserts that getContentTypes() returns the same instance on every call.
+  private static final Set<String> CONTENT_TYPES =
+      Set.of(MediaType.APPLICATION_JSON_VALUE, MediaType.TEXT_PLAIN_VALUE);
+
   private final JsonMapper mapper;
 
   JsonResponseParser(JsonMapper mapper) {
@@ -73,11 +79,8 @@ class JsonResponseParser extends ResponseParser {
   }
 
   @Override
-  public Collection<String> getContentTypes() {
-    // Some Solr endpoints (notably /admin/ping) return JSON-encoded bodies with
-    // Content-Type: text/plain. Accept it so SolrJ does not reject otherwise-valid
-    // responses.
-    return List.of(MediaType.APPLICATION_JSON_VALUE, MediaType.TEXT_PLAIN_VALUE);
+  public Set<String> getContentTypes() {
+    return CONTENT_TYPES;
   }
 
   @Override
