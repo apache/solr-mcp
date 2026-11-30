@@ -46,7 +46,7 @@ public record IndexedField(
     String name,
     @Nullable String type,
     @JsonSerialize(contentUsing = FlagNameSerializer.class) Set<FieldFlag> flags,
-    int docs) {
+    long docs) {
 
   /** Copies the flags, in declaration order, so the record cannot change after it is built. */
   public IndexedField {

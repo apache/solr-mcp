@@ -577,6 +577,27 @@ class SchemaServiceTest {
   }
 
   @Test
+  void listFields_keepsADistributedDocCountPastIntegerMax() throws Exception {
+    // Solr 9.11+ and 10.1+ sum docs across shards for distributed Luke, so it can exceed an int.
+    NamedList<Object> title = new SimpleOrderedMap<>();
+    title.add("type", "text_general");
+    title.add("schema", "ITS---------------");
+    title.add("docs", 3_000_000_000L);
+    NamedList<Object> fields = new SimpleOrderedMap<>();
+    fields.add("title", title);
+    NamedList<Object> response = new NamedList<>();
+    response.add("fields", fields);
+    when(solrClient.request(any(LukeRequest.class), eq(COLLECTION))).thenReturn(response);
+
+    List<IndexedField> listing = new SchemaService(solrClient, jsonMapper).listFields(COLLECTION);
+
+    assertEquals(3_000_000_000L, listing.getFirst().docs());
+    assertThat(new JsonContent(jsonMapper.writeValueAsString(listing)))
+        .extractingPath("$[0].docs")
+        .isEqualTo(3_000_000_000L);
+  }
+
+  @Test
   void listFields_isOrderedByFieldName() throws Exception {
     NamedList<Object> fields = new SimpleOrderedMap<>();
     fields.add("zeta_s", new SimpleOrderedMap<>());
