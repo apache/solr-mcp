@@ -53,16 +53,17 @@ Spring Boot configuration using properties files:
 
 ### Document Creators
 
-Server-side parsing exists only for JSON and Markdown, the formats Solr's update
-handlers do not accept directly:
+The document creators serve the document path: JSON and Markdown are converted into
+`SolrInputDocument`s on the server.
 
-- Uses field names as given, as the CSV and XML pass-throughs do
+- Uses field names as given, as the content-stream path does for CSV and XML
 - Supports nested JSON structures and multi-valued fields
 - Delegation via service composition (IndexingDocumentCreator) to the appropriate format-specific creator
 
-CSV and Solr update XML are forwarded to Solr as-is, field names as given. The only
-server-side step is `SolrUpdateXml`, which rejects any XML root other than `<add>`
-so the indexing tool cannot carry `<delete>` or `<commit>`.
+CSV and Solr update XML take the content-stream path: the payload is sent to Solr
+as-is, field names as given. The only server-side step is `SolrUpdateXml`, which
+rejects any XML root other than `<add>` so the indexing tool cannot carry
+`<delete>` or `<commit>`.
 
 ### DTOs
 

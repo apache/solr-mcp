@@ -64,10 +64,10 @@ import org.springframework.stereotype.Service;
  * <ul>
  *   <li><strong>Schema-less Indexing</strong>: Automatic field type detection by Solr
  *   <li><strong>JSON Processing</strong>: Support for complex nested JSON documents
- *   <li><strong>CSV Processing</strong>: CSV with a header row, forwarded as given to Solr's CSV
+ *   <li><strong>CSV Processing</strong>: CSV with a header row, streamed as given to Solr's CSV
  *       update handler
- *   <li><strong>XML Processing</strong>: Solr update XML ({@code <add>} blocks), forwarded to
- *       Solr's XML update handler
+ *   <li><strong>XML Processing</strong>: Solr update XML ({@code <add>} blocks), streamed to Solr's
+ *       XML update handler
  *   <li><strong>Markdown Processing</strong>: Support for markdown documents with front matter,
  *       title, and heading extraction
  *   <li><strong>Error Resilience</strong>: Individual document fallback when Solr rejects a
@@ -81,6 +81,17 @@ import org.springframework.stereotype.Service;
  * <p>The service exposes indexing functionality as MCP tools that can be invoked by AI clients
  * through natural language requests. This enables seamless document ingestion workflows from
  * external data sources.
+ *
+ * <p><strong>Indexing Paths:</strong>
+ *
+ * <ul>
+ *   <li><strong>Document path</strong> (JSON, Markdown): the server converts the input into {@link
+ *       SolrInputDocument}s and sends them in an update request, so it knows every document and
+ *       reports how many Solr accepted and their field names.
+ *   <li><strong>Content-stream path</strong> (CSV, XML): the server sends the payload unchanged as
+ *       a {@link ContentStreamUpdateRequest}, and Solr's update handler reads it. Solr accepts or
+ *       rejects the payload as a whole and its response carries no document count.
+ * </ul>
  *
  * <p><strong>JSON Document Processing:</strong>
  *
@@ -122,10 +133,10 @@ public class IndexingService {
   static final int MAX_REPORTED_FIELDS = 50;
 
   /**
-   * The part of the JSON and Markdown tool descriptions that describes the result. It is a
-   * compile-time constant so the annotations can use it.
+   * The part of the JSON and Markdown tool descriptions that describes the document path's result.
+   * It is a compile-time constant so the annotations can use it.
    */
-  private static final String PARSED_RESULT_DESCRIPTION =
+  private static final String DOCUMENT_PATH_RESULT_DESCRIPTION =
       "Returns documentsSubmitted, documentsIndexed (lower when Solr rejected some documents),"
           + " fieldNames (up to "
           + MAX_REPORTED_FIELDS
@@ -213,7 +224,7 @@ public class IndexingService {
           "Index documents passed as a JSON array of objects into Solr collection; one object"
               + " per document, multi-valued fields as arrays, nested objects flattened with underscores."
               + " Pass the array itself, not a JSON string. Field names are used as given. "
-              + PARSED_RESULT_DESCRIPTION)
+              + DOCUMENT_PATH_RESULT_DESCRIPTION)
   public IndexingResult indexJsonDocuments(
       @McpToolParam(description = "Solr collection to index into") String collection,
       @McpToolParam(description = "Documents to index: a JSON array with one object per document")
@@ -221,11 +232,11 @@ public class IndexingService {
       throws IOException, SolrServerException {
     List<SolrInputDocument> schemalessDocuments =
         indexingDocumentCreator.createSchemalessDocumentsFromJson(documents);
-    return indexParsed(collection, Format.json, schemalessDocuments);
+    return indexAsDocuments(collection, Format.json, schemalessDocuments);
   }
 
   /**
-   * Indexes CSV rows into a Solr collection by forwarding the payload, as given, to Solr's own CSV
+   * Indexes CSV rows into a Solr collection by streaming the payload, as given, to Solr's own CSV
    * update handler. Solr reads the header row for the field names and parses the rows; the server
    * does not inspect the payload. A column name repeated in the header yields a multi-valued field,
    * and empty cells are skipped. Solr accepts or rejects the payload as a whole.
@@ -253,14 +264,14 @@ public class IndexingService {
     ContentStreamUpdateRequest request = new ContentStreamUpdateRequest(UPDATE_PATH);
     request.setParam("header", "true");
     request.addContentStream(new ContentStreamBase.StringStream(csv, "text/csv; charset=UTF-8"));
-    return forward(collection, request, Format.csv);
+    return indexAsContentStream(collection, request, Format.csv);
   }
 
   /**
    * Indexes documents supplied in Solr's update XML format ({@code <add><doc><field
-   * name="...">...</field></doc></add>}) by forwarding the payload to Solr's update handler. The
+   * name="...">...</field></doc></add>}) by streaming the payload to Solr's update handler. The
    * only server-side step is {@link SolrUpdateXml}: the same grammar carries {@code <delete>} and
-   * {@code <commit>} commands that an indexing tool must not forward, so the root element must be
+   * {@code <commit>} commands that an indexing tool must not send, so the root element must be
    * {@code <add>}. Solr parses the payload and accepts or rejects it as a whole.
    *
    * @param collection the name of the Solr collection to index documents into
@@ -287,20 +298,20 @@ public class IndexingService {
     SolrUpdateXml.requireAddBlock(xml);
     ContentStreamUpdateRequest request = new ContentStreamUpdateRequest(UPDATE_PATH);
     request.addContentStream(new ContentStreamBase.StringStream(xml, ClientUtils.TEXT_XML));
-    return forward(collection, request, Format.xml);
+    return indexAsContentStream(collection, request, Format.xml);
   }
 
   /**
-   * Sends a payload to a Solr update handler, committing it on the same request rather than in a
-   * second round trip, so a returned result means Solr accepted and committed the payload. A
-   * rejected payload throws. Solr's update response carries no document count, so the result claims
-   * none.
+   * Indexes on the content-stream path: sends the payload unchanged to a Solr update handler, which
+   * reads it, committing it on the same request rather than in a second round trip, so a returned
+   * result means Solr accepted and committed the payload. A rejected payload throws. Solr's update
+   * response carries no document count, so the result claims none.
    *
    * <p>The commit is a soft one: {@code waitSearcher} keeps the documents searchable the moment the
    * tool returns, while the segment fsync is left to Solr's {@code autoCommit}, which the {@code
    * _default} configset enables at 15 s, so many small calls do not each force one.
    */
-  private IndexingResult forward(
+  private IndexingResult indexAsContentStream(
       String collection, ContentStreamUpdateRequest request, Format format)
       throws IOException, SolrServerException {
     request.setAction(AbstractUpdateRequest.ACTION.COMMIT, false, true, true);
@@ -364,7 +375,7 @@ public class IndexingService {
               + "Pass many documents in one call rather than one call per document. "
               + "Do NOT use for JSON/CSV/XML input; use index-json-documents, index-csv-documents, or index-xml-documents instead. "
               + "Only convert source content to markdown when there is no dedicated tool for the source format, and supply a stable 'id' in the YAML front matter when doing so. "
-              + PARSED_RESULT_DESCRIPTION)
+              + DOCUMENT_PATH_RESULT_DESCRIPTION)
   public IndexingResult indexMarkdownDocuments(
       @McpToolParam(description = "Solr collection to index into") String collection,
       @McpToolParam(
@@ -377,14 +388,14 @@ public class IndexingService {
       schemalessDocuments.addAll(
           indexingDocumentCreator.createSchemalessDocumentsFromMarkdown(markdown));
     }
-    return indexParsed(collection, Format.markdown, schemalessDocuments);
+    return indexAsDocuments(collection, Format.markdown, schemalessDocuments);
   }
 
   /**
-   * Indexes documents the server parsed itself and reports how many Solr accepted, with the field
-   * names of the accepted documents. Nested JSON objects are flattened with underscores, so the
-   * indexed names can differ from the input; reporting them lets MCP clients query the right
-   * fields.
+   * Indexes on the document path: sends the documents the server converted from the input and
+   * reports how many Solr accepted, with the field names of the accepted documents. Nested JSON
+   * objects are flattened with underscores, so the indexed names can differ from the input;
+   * reporting them lets MCP clients query the right fields.
    *
    * @param collection the collection to index into
    * @param format the input format the documents were parsed from
@@ -393,7 +404,7 @@ public class IndexingService {
    *     documents in sort order, and how many distinct field names they have
    * @throws IllegalArgumentException if there were documents and Solr rejected all of them
    */
-  private IndexingResult indexParsed(
+  private IndexingResult indexAsDocuments(
       String collection, Format format, List<SolrInputDocument> documents)
       throws IOException, SolrServerException {
     List<SolrInputDocument> accepted = indexDocuments(collection, documents);
@@ -415,8 +426,8 @@ public class IndexingService {
 
   /**
    * Indexes documents into a Solr collection in one update request that also carries the soft
-   * commit, as {@link #forward} does for CSV and XML, so the documents are searchable when this
-   * returns.
+   * commit, as {@link #indexAsContentStream} does for CSV and XML, so the documents are searchable
+   * when this returns.
    *
    * <p>If Solr rejects the request with a 400 (a document with an unknown field or a value of the
    * wrong type), the documents are retried one at a time so the valid ones are still indexed, then
