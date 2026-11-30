@@ -435,36 +435,11 @@ tasks.register<Test>("dockerIntegrationTest") {
     // Always run this task, don't use Gradle's up-to-date checking
     outputs.upToDateWhen { false }
 
-    // providers.exec (not ProcessBuilder) so the configuration cache tracks the probe
-    // as a build input; a missing docker binary makes it throw, which also means "unavailable".
-    val dockerAvailable =
-        try {
-            providers
-                .exec {
-                    commandLine("docker", "info")
-                    isIgnoreExitValue = true
-                }.result
-                .get()
-                .exitValue == 0
-        } catch (e: Exception) {
-            false
-        }
-
-    if (!dockerAvailable) {
-        doFirst {
-            throw GradleException(
-                "Docker is not available. Please ensure Docker is installed and running.",
-            )
-        }
-    }
-
-    if (dockerAvailable) {
-        if (nativeBuild) {
-            dependsOn(tasks.bootBuildImage)
-        } else {
-            dependsOn(tasks.jibDockerBuild)
-        }
-    }
+    // No Docker probe while Gradle configures the build. Gradle advises against running external
+    // processes at configuration time, and under the configuration cache a missing docker binary
+    // fails every command (#336). Without Docker, jibDockerBuild / bootBuildImage stop with their
+    // own error when this task runs; Testcontainers handles Docker in the tests themselves.
+    dependsOn(if (nativeBuild) tasks.bootBuildImage else tasks.jibDockerBuild)
 
     useJUnitPlatform {
         includeTags("docker-integration")
