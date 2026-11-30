@@ -371,11 +371,14 @@ public class SearchService {
       description =
           """
 			Search specified Solr collection with query, optional filters, facets, sorting, and pagination.
+			Use it for any question answered by the documents in a collection: finding, filtering,
+			counting (rows=0 returns only numFound) or breaking them down by facet.
 			The q parameter accepts Lucene query syntax. To search several text fields at once, list them in
 			queryFields (e.g. ["name^2", "author"]); this uses eDisMax, where any query term matches and
 			results rank by score. For other eDisMax features (mm, pf, bq, boost), embed Solr local params
 			in q instead and leave queryFields empty, e.g. {!edismax qf='name author' mm=2}george martin.
 			Pass fields to return only the fields you need; by default every stored field comes back.
+			Returns numFound (total matches), start, maxScore, documents and facets.
 			Each hit in documents has id (the collection's uniqueKey value), score, and its other fields
 			under fields; facets lists each faceted field with its values and counts, highest count first.
 			Put filters in fq (filterQueries) instead of q so Solr can cache and reuse them.
