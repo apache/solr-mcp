@@ -85,11 +85,13 @@ Collection-typed components are copied with `List.copyOf`/`Map.copyOf` in compac
 
 *Alternative:* reuse solr-api's `ListAliasesResponse`/`ListCollectionsResponse` and similar. Rejected: their fields are public and mutable, and they carry `responseHeader`/`error`. This is exactly the Solr shape the contract replaces.
 
-### D4. `SearchHit.id` from the schema's uniqueKey, cached per collection
+### D4. `SearchHit.id` from the schema's uniqueKey, read on every search
 
-`SearchService` resolves the uniqueKey with `SchemaRequest.UniqueKey` and caches it per collection in a bounded cache with a short TTL. Because the uniqueKey of an existing collection cannot change, staleness only matters if a collection is deleted and recreated. When the client's `fields` leaves out the uniqueKey, the server adds it to `fl` and removes it from `fields`. Values are converted to strings with `String.valueOf`.
+`SearchService` reads the uniqueKey with `SchemaRequest.UniqueKey` on every search. When the client's `fields` leaves out the uniqueKey, the server adds it to `fl` and removes it from `fields`. Values are converted to strings with `String.valueOf`.
 
 *Alternative:* assume `id`. Rejected because the spec covers collections whose uniqueKey is something else.
+
+*Alternative:* cache the uniqueKey per collection. Rejected: it saves one cheap admin request per search, but needs an expiry, a size bound and a recovery path for a collection deleted and recreated with another schema.
 
 ### D5. Health reasons are a fixed enum
 
@@ -160,7 +162,7 @@ Rejected: an AOP aspect around every `@McpTool` (#273, closed). It does the same
 - **[Risk]** The modern protocol path may not add the text copy or validate as the legacy handler does. → The D1 test runs on both protocols in step 1, before any tool turns the flag on. If the modern path lacks the text copy, step 6 is held for modern and the gap is filed upstream with Spring AI / the java-sdk.
 - **[Risk]** The SDK's output validation turns a contract slip into a failed call in production. → The D1 conformance test covers every tool in CI, including the D2 rule that optional components are `@Nullable`.
 - **[Trade-off]** Dropping unknown Solr attributes hides settings a later Solr adds, for example a new field property. → The contract adds them on purpose. `parameters` keeps class-specific field-type settings, which are the most common case.
-- **[Risk]** The uniqueKey lookup adds a Schema API request to the first search on each collection. → Cached per collection (D4). The request is a cheap admin call.
+- **[Trade-off]** The uniqueKey lookup adds a Schema API request to every search. → The request is a cheap admin call, and not caching it leaves nothing to go stale (D4).
 - **[Trade-off]** Solr's reason text reaches the model (D9). It describes the failed request, but a server-side failure can name a node or a path. → The host prefix is always removed, credentials cannot appear because `solr.url` rejects user info (#277), and the full exception is in the server log.
 - **[Trade-off]** Every client-visible output changes at once before 1.0.0. → This is deliberate. Doing it after 1.0.0 would need a breaking release.
 
