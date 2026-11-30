@@ -61,11 +61,11 @@ it speaks MCP (JSON-RPC) to an AI client over one of two transports — **STDIO*
 (streamable-HTTP; a network listener). On the other side it speaks SolrJ HTTP to
 **one** backend Solr instance whose location and credentials the operator fixes
 at startup via environment (`SOLR_URL`, optional `SOLR_USERNAME`/`SOLR_PASSWORD`).
-It exposes sixteen tools (search, four indexing formats, collection create/list/
+It exposes tools for search, four indexing formats, collection create/list/
 stats/health, alias list/create/delete, schema get/list-fields/add-fields/
-add-field-types), three resources (`solr://collections`,
-`solr://{collection}/schema`, `solr://{collection}/fields`), and prompt/completion
-helpers. It translates natural-language requests — as structured by the calling
+add-field-types, cluster status and configset list; resources
+(`solr://collections`, `solr://{collection}/schema`, `solr://{collection}/fields`,
+`solr://cluster/status`); and prompt/completion helpers. It translates natural-language requests — as structured by the calling
 LLM into tool arguments — into Solr API calls, and returns Solr results back to
 the model. *(documented — README; AGENTS.md; `src/main/java/.../server/`.)*
 
@@ -322,7 +322,7 @@ Two adversaries are in scope; several are explicitly not.
    reads a local file or hangs the parser. *Severity:* high. *(documented —
    `SolrUpdateXml.requireAddBlock`.)*
 7. **Tool behaviour hints are advertised honestly.** Every tool carries MCP
-   annotations (`readOnlyHint` on the nine read tools, `idempotentHint` on the
+   annotations (`readOnlyHint` on the read tools, `idempotentHint` on the
    three index tools, `destructiveHint=false` on schema/create tools) so clients
    can build approval UX. *Violation:* a tool that mutates state advertises
    `readOnlyHint=true`. *Severity:* medium (client-UX safety). *(documented —
