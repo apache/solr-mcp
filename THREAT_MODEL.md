@@ -468,6 +468,13 @@ Two adversaries are in scope; several are explicitly not.
   to the Solr backend's configuration. This does **not** cover a caller
   reaching Solr under an identity the operator did not configure for that
   instance — that would be `VALID`. *(maintainer — Q-tenancy.)*
+- **"`get-cluster-status` / `solr://cluster/status` reveal Solr node addresses."**
+  `liveNodes` and each replica's `nodeName` are Solr's node names
+  (`host:port_solr`), returned to any `solr:read` caller. Saying which node holds
+  a down replica is what the tool is for, and Solr makes the same call:
+  `CLUSTERSTATUS` needs `collection-admin-read`, not an edit permission. Error
+  text is different: `SolrCalls` strips hosts there because they would be an
+  unintended leak, not the answer. `BY-DESIGN`. *(maintainer — Q-nodeaddresses.)*
 - **"`/mcp` is `permitAll()` — the MCP endpoint is unauthenticated."** Auth is
   enforced at the method level by `@PreAuthorize(McpAuthorities.READ)` / `WRITE` /
   `ADMIN` on every tool, resource, prompt and completion handler, not at the filter
@@ -483,6 +490,14 @@ Two adversaries are in scope; several are explicitly not.
 - Adding a **destructive** tool (delete-collection, delete-by-query, schema
   field deletion, config API) — today the tool set is read/additive-only, which
   materially bounds the blast radius.
+- Adding a tool that **creates, uploads, modifies or deletes configsets**. Today
+  `list-configsets` only lists names. Solr's ConfigSets `UPLOAD` accepts an
+  arbitrary `solrconfig.xml` and other config files, which wire request handlers,
+  update chains and plugins into Solr (Solr's `config-edit` permission); driven
+  by model-chosen arguments it would be the largest surface the server has.
+  Collections get a private copy of `_default` or share an existing configset by
+  name, and schema changes go through the additive Schema API tools.
+  *(maintainer — Q-configsets.)*
 - Allowing any **backend-target or credential** value to originate from a tool
   argument or per-request input (would open SSRF/credential-relay).
 - Adding **per-caller identity passthrough** or an authorization layer over Solr
@@ -614,6 +629,19 @@ into the body above; the corresponding claims now carry *(maintainer)* tags.
   architectural claim. Per-tool scopes shipped in
   [#66](https://github.com/apache/solr-mcp/issues/66); per-caller credentials and
   per-collection authorization remain open.
+
+**Wave 6 — cluster and configset tools (2026-11-30, [#284](https://github.com/apache/solr-mcp/pull/284)) — ANSWERED**
+
+- **Q-nodeaddresses.** Should `get-cluster-status` and `solr://cluster/status`,
+  which return Solr node addresses, need `solr:admin` rather than `solr:read`? →
+  **No, `solr:read`.** Reporting which node a replica is on is the tool's
+  purpose, and Solr classes `CLUSTERSTATUS` (like `LIST`, `LISTALIASES` and the
+  ConfigSets `LIST`) as an admin *read*. The exposure is stated rather than
+  hidden. (§11a.)
+- **Q-configsets.** Should the server create, upload, modify or delete
+  configsets? → **No.** It lists configset names (`list-configsets`, `solr:read`)
+  and nothing more. Uploading configuration is Solr's code-wiring surface, and
+  the collection and schema tools already cover the supported workflows. (§12.)
 
 ## §15 Appendix — document roles and existing-policy back-map
 
