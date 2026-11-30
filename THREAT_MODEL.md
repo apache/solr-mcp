@@ -224,7 +224,7 @@ transport is streamable HTTP running in **stateless** mode
 or elicitation channel and no per-request context feature. `/mcp` is
 `permitAll()` at the filter-chain level; authentication is enforced instead by
 `@PreAuthorize(McpAuthorities.READ)` / `WRITE` / `ADMIN` on **every** MCP entry
-point — all 18 tools, all 4 resources, every prompt and completion handler —
+point — every tool, resource, prompt and completion handler —
 following the spring-ai-community/mcp-security "secured tools" pattern. A finding
 that reads `permitAll()` on `/mcp` as an authentication bypass without checking the
 method-level annotations is a `KNOWN-NON-FINDING` (§11a).

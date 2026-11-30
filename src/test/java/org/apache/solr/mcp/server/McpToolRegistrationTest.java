@@ -24,7 +24,9 @@ import java.lang.reflect.Parameter;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.apache.solr.mcp.server.alias.AliasService;
@@ -36,11 +38,13 @@ import org.apache.solr.mcp.server.search.SearchService;
 import org.apache.solr.mcp.server.security.McpAuthorities;
 import org.apache.solr.mcp.server.util.PromptNames;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledInNativeImage;
 import org.springframework.ai.mcp.annotation.McpComplete;
 import org.springframework.ai.mcp.annotation.McpPrompt;
 import org.springframework.ai.mcp.annotation.McpResource;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
+import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
 import org.springframework.security.access.prepost.PreAuthorize;
 
 /**
@@ -288,6 +292,59 @@ class McpToolRegistrationTest {
     }
   }
 
+  /** The annotations that make a method an MCP entry point. */
+  private static final List<Class<? extends Annotation>> MCP_ANNOTATIONS =
+      List.of(McpTool.class, McpResource.class, McpPrompt.class, McpComplete.class);
+
+  /**
+   * The classes whose MCP entry points {@link #everyMcpEndpointRequiresItsScope} checks. {@link
+   * #everyClassWithAnMcpEndpointIsScopeChecked} keeps the list complete.
+   */
+  private static final List<Class<?>> MCP_ENDPOINT_CLASSES =
+      List.of(
+          CollectionService.class,
+          SchemaService.class,
+          SearchService.class,
+          IndexingService.class,
+          AliasService.class,
+          ClusterService.class);
+
+  /**
+   * Every class in the server with an MCP entry point is in {@link #MCP_ENDPOINT_CLASSES}, so an
+   * endpoint in a new class cannot escape the scope check. Classpath scanning reads class files,
+   * which a native image does not carry, so this runs on the JVM only; the scope check itself runs
+   * in both.
+   */
+  @Test
+  @DisabledInNativeImage
+  void everyClassWithAnMcpEndpointIsScopeChecked() {
+    ClassPathScanningCandidateComponentProvider scanner =
+        new ClassPathScanningCandidateComponentProvider(false);
+    scanner.addIncludeFilter(
+        (metadataReader, metadataReaderFactory) ->
+            MCP_ANNOTATIONS.stream()
+                .anyMatch(
+                    annotation ->
+                        metadataReader
+                            .getAnnotationMetadata()
+                            .hasAnnotatedMethods(annotation.getName())));
+
+    Set<String> scanned =
+        scanner.findCandidateComponents(Main.class.getPackageName()).stream()
+            .map(definition -> Objects.requireNonNull(definition.getBeanClassName()))
+            .collect(Collectors.toCollection(TreeSet::new));
+    Set<String> checked =
+        MCP_ENDPOINT_CLASSES.stream()
+            .map(Class::getName)
+            .collect(Collectors.toCollection(TreeSet::new));
+
+    assertEquals(
+        checked,
+        scanned,
+        "Every class with an @McpTool, @McpResource, @McpPrompt or @McpComplete method must be in"
+            + " MCP_ENDPOINT_CLASSES, so its endpoints get a scope check");
+  }
+
   private static final Map<String, String> EXPECTED_ENDPOINT_SCOPES =
       Map.ofEntries(
           // SearchService
@@ -352,19 +409,10 @@ class McpToolRegistrationTest {
    */
   @Test
   void everyMcpEndpointRequiresItsScope() {
-    List<Class<? extends Annotation>> mcpAnnotations =
-        List.of(McpTool.class, McpResource.class, McpPrompt.class, McpComplete.class);
-
     List<Method> discoveredMethods =
-        Stream.of(
-                CollectionService.class,
-                SchemaService.class,
-                SearchService.class,
-                IndexingService.class,
-                AliasService.class,
-                ClusterService.class)
+        MCP_ENDPOINT_CLASSES.stream()
             .flatMap(serviceClass -> Arrays.stream(serviceClass.getDeclaredMethods()))
-            .filter(method -> mcpAnnotations.stream().anyMatch(method::isAnnotationPresent))
+            .filter(method -> MCP_ANNOTATIONS.stream().anyMatch(method::isAnnotationPresent))
             .toList();
 
     Set<String> discoveredKeys =
