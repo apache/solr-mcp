@@ -29,7 +29,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -972,31 +971,12 @@ class SearchServiceTest {
     assertEquals(List.of(), json.get("facets"));
   }
 
-  @Test
-  void search_RepeatedOnOneCollection_AsksTheSchemaApiOnce() throws Exception {
-    SolrClient client = solrClientWithUniqueKey(ID);
-    QueryResponse response = mock(QueryResponse.class);
-    when(response.getResults()).thenReturn(documentList(0, 0));
-    when(client.query(any(), any(SolrQuery.class))).thenReturn(response);
-    SearchService localService = new SearchService(client);
-
-    localService.search(COLLECTION, null, null, null, null, null, null);
-    localService.search(COLLECTION, "name:x", null, null, null, null, null);
-    localService.search(COLLECTION, null, null, null, null, 10, 10);
-    localService.search("other_collection", null, null, null, null, null, null);
-
-    verify(client, times(1)).request(any(SchemaRequest.UniqueKey.class), eq(COLLECTION));
-    verify(client, times(1)).request(any(SchemaRequest.UniqueKey.class), eq("other_collection"));
-    verify(client, times(4)).query(any(), any(SolrQuery.class));
-  }
-
   /**
-   * A hit without the remembered uniqueKey means the collection was recreated with another schema.
-   * The call fails rather than return a hit without an id, and the next search looks the key up
-   * again.
+   * A hit without a value for the uniqueKey, as from an alias over collections with different
+   * uniqueKeys, fails the call rather than return a hit without an id.
    */
   @Test
-  void search_HitWithoutUniqueKey_FailsAndLooksTheKeyUpAgain() throws Exception {
+  void search_HitWithoutUniqueKey_Fails() throws Exception {
     SolrClient client = solrClientWithUniqueKey(SKU);
     QueryResponse response = mock(QueryResponse.class);
     when(response.getResults()).thenReturn(documentList(1, 0, document(Map.of(ID, "doc1"))));
@@ -1007,12 +987,8 @@ class SearchServiceTest {
         assertThrows(
             IllegalStateException.class,
             () -> localService.search(COLLECTION, null, null, null, null, null, null));
-    assertEquals(SearchService.SCHEMA_CHANGED_ERROR, e.getMessage());
+    assertEquals(SearchService.MISSING_UNIQUE_KEY_ERROR, e.getMessage());
     assertNull(e.getCause(), "MCP must not unwrap a raw failure");
-    assertThrows(
-        IllegalStateException.class,
-        () -> localService.search(COLLECTION, null, null, null, null, null, null));
-    verify(client, times(2)).request(any(SchemaRequest.UniqueKey.class), eq(COLLECTION));
   }
 
   @Test
