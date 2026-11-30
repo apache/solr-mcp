@@ -133,22 +133,27 @@ Every tool, resource, prompt and completion accepts and returns types the server
 
 `McpContractConformanceIntegrationTest` (legacy protocol) and `McpModernContractConformanceIntegrationTest` (modern) check that every published `outputSchema` describes an object, that the list tools publish none, and that every tool with a schema, called against a real Solr, succeeds (so its `structuredContent` passed the SDK's own validation against the schema), returns a first text block holding the same JSON as `structuredContent`, and carries no `success` or `message` property. A tool that publishes one needs an entry in `McpContractConformanceTestBase.SAMPLE_ARGUMENTS`.
 
-### Document Creators and pass-throughs
+### Indexing paths: document and content stream
 
-Only the formats Solr cannot parse itself go through server-side document creators
-in `indexing/documentcreator/`:
+The indexing tools take one of two paths.
+
+**Document path** (JSON, Markdown): the server converts the input into
+`SolrInputDocument`s with the document creators in `indexing/documentcreator/` and
+sends them in an update request, so it knows each document and can count them:
 - `SolrDocumentCreator` - Common interface
 - `JsonDocumentCreator`, `MarkdownDocumentCreator` - Format implementations (Jackson, commonmark)
 - `IndexingDocumentCreator` - Orchestrator that delegates to the format-specific creator
 
-CSV and XML are forwarded unchanged to Solr's own update handlers (`/update` with
-`text/csv` or `application/xml`); the server does not parse them and field names
-are used as given. The one server-side step is `indexing/SolrUpdateXml`, a
+**Content-stream path** (CSV, XML): the server sends the payload unchanged as a
+`ContentStreamUpdateRequest` (Solr's term for a raw request body is a *content
+stream*) to Solr's own update handlers (`/update` with `text/csv` or
+`application/xml`); the server does not parse it and field names are used as
+given. The one server-side step is `indexing/SolrUpdateXml`, a
 hardened StAX read up to the root element that rejects anything but an `<add>`
 block, because Solr's update grammar also carries `<delete>` and `<commit>` on the
 same endpoint. There is no generic-XML mapping; the XML tool takes Solr update XML
 (`<add><doc><field name="...">`). All four tools return an `IndexingResult`
-(`collection`, `format`). For JSON and Markdown it also carries
+(`collection`, `format`). On the document path it also carries
 `documentsSubmitted`, `documentsIndexed`, `fieldNames` (up to 50 field names of the
 accepted documents, in sort order) and `fieldCount` (how many there are), and the
 call fails if Solr rejects every document. Solr's update response carries no

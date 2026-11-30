@@ -40,8 +40,8 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 
 /**
  * The same 61 shows, indexed through the JSON, CSV and XML tools into three collections, must come
- * back from Solr as the same documents. CSV and XML are forwarded to Solr's own update handlers
- * rather than parsed here, so this is the check that a tutorial step written against one format
+ * back from Solr as the same documents. CSV and XML are streamed to Solr's own update handlers
+ * rather than converted here, so this is the check that a tutorial step written against one format
  * holds for the others.
  */
 @SpringBootTest

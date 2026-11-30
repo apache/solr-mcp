@@ -25,9 +25,10 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>A failed call throws and never produces this result, so there is no {@code success} flag.
  *
- * <p>The counts and field names are present only for the formats the server parses itself (JSON and
- * Markdown), and then all four are present. CSV and XML go to Solr unchanged, and Solr's update
- * response carries no document count, so for those formats all four are absent.
+ * <p>The counts and field names are present only for the document path, where the server converts
+ * the input into Solr documents itself (JSON and Markdown), and then all four are present. On the
+ * content-stream path (CSV and XML) the payload goes to Solr unchanged, and Solr's update response
+ * carries no document count, so for those formats all four are absent.
  *
  * @param collection the collection the documents were indexed into
  * @param format the input format of the call
@@ -97,13 +98,13 @@ public record IndexingResult(
    */
   @SuppressWarnings("java:S115")
   public enum Format {
-    /** A JSON array of objects, parsed by the server. */
+    /** A JSON array of objects, indexed on the document path. */
     json,
-    /** CSV text, forwarded to Solr's CSV update handler. */
+    /** CSV text, streamed to Solr's CSV update handler on the content-stream path. */
     csv,
-    /** A Solr update XML {@code <add>} block, forwarded to Solr's XML update handler. */
+    /** A Solr update XML {@code <add>} block, streamed to Solr on the content-stream path. */
     xml,
-    /** Markdown documents, parsed by the server. */
+    /** Markdown documents, indexed on the document path. */
     markdown
   }
 }
