@@ -410,6 +410,8 @@ public class SchemaService {
           """
           Add one or more fields to a Solr collection schema. \
           Call get-schema first to inspect existing field configuration before adding. \
+          A collection that shares its configset with others (configName in \
+          get-cluster-status) shares its schema, so the field is added to all of them. \
           Each field has the shape get-schema reports: required 'name' and 'type', plus \
           optional booleans such as 'stored', 'indexed', 'docValues', 'multiValued', \
           'required' and 'omitNorms', and an optional 'default'. A property left out is \

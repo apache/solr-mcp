@@ -102,8 +102,11 @@ public abstract class McpClientIntegrationTestBase {
         instructions.contains("Surface boundaries"),
         "Instructions should keep the tool-surface boundaries");
     assertTrue(
-        instructions.contains("does not manage cluster infrastructure"),
+        instructions.contains("does not change cluster infrastructure"),
         "Instructions should state that cluster infrastructure is out of scope");
+    assertTrue(
+        instructions.contains("get-cluster-status"),
+        "Instructions should point node and replica questions at get-cluster-status");
   }
 
   @Test
