@@ -88,39 +88,6 @@ public record IndexingResult(
   }
 
   /**
-   * Builds the result for a format the server parsed into documents itself.
-   *
-   * @param collection the collection the documents were indexed into
-   * @param format {@link Format#json} or {@link Format#markdown}
-   * @param documentsSubmitted the number of documents the input produced
-   * @param documentsIndexed the number of documents Solr accepted
-   * @param fieldNames the field names to report, at most {@code fieldCount} of them
-   * @param fieldCount how many distinct field names the accepted documents have
-   * @return a result with counts and field names
-   */
-  static IndexingResult parsed(
-      String collection,
-      Format format,
-      int documentsSubmitted,
-      int documentsIndexed,
-      List<String> fieldNames,
-      int fieldCount) {
-    return new IndexingResult(
-        collection, format, documentsSubmitted, documentsIndexed, fieldNames, fieldCount);
-  }
-
-  /**
-   * Builds the result for a payload forwarded to Solr unchanged, which reports no document count.
-   *
-   * @param collection the collection the payload was indexed into
-   * @param format {@link Format#csv} or {@link Format#xml}
-   * @return a result without counts or field names
-   */
-  static IndexingResult forwarded(String collection, Format format) {
-    return new IndexingResult(collection, format, null, null, null, null);
-  }
-
-  /**
    * The input format of an indexing call.
    *
    * <p>The constants are lowercase because their names are the JSON values. Jackson writes an enum
