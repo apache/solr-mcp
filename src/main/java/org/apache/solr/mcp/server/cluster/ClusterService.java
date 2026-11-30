@@ -111,9 +111,11 @@ public class ClusterService {
       annotations = @McpTool.McpAnnotations(readOnlyHint = true, idempotentHint = true),
       description =
           """
-          Cluster-wide view from Solr's CLUSTERSTATUS: liveNodes, then each collection's shards \
-          and replicas with their state, leader and nodeName. Call this first when \
-          something is wrong. A replica is healthy only when its state is active, and a \
+          Cluster-wide view from Solr's CLUSTERSTATUS: liveNodes, then each collection's \
+          configName (the configset it uses) and its shards and replicas with their state, \
+          leader and nodeName. Call this first when a collection is unavailable or every \
+          request to it fails, to see whether nodes or replicas are down. A replica is \
+          healthy only when its state is active, and a \
           shard needs an active replica with leader true; leader can stay true on a \
           replica that is down. Before Solr 10.1, health can read GREEN while a replica in \
           the same response is down (SOLR-17820), so judge by replica state, not health.""",
@@ -155,7 +157,8 @@ public class ClusterService {
           """
           List the configsets in the cluster. Names ending in .AUTOCREATED are private copies, \
           each owned by one collection. Pass any other name as configSet to \
-          create-collection to share it.""")
+          create-collection to share it. get-cluster-status shows which configset each \
+          collection uses (configName).""")
   public List<ConfigSet> listConfigSets() {
     ConfigSetAdminResponse.List response =
         SolrCalls.call(
