@@ -318,7 +318,9 @@ public class SchemaService {
           type in fieldTypes. \
           Use this before add-fields or add-field-types to see what is already defined. \
           It does not say which fields hold data or which dynamic fields are in use; to \
-          choose fields for search, call list-fields instead.""",
+          choose fields for search, call list-fields instead. Returns name, version, \
+          uniqueKey (the document id field), fieldTypes, fields, dynamicFields and \
+          copyFields.""",
       generateOutputSchema = true)
   public CollectionSchema getSchema(String collection) {
     return CollectionSchema.fromSolr(
@@ -446,7 +448,10 @@ public class SchemaService {
           Use 'strings' (not 'string') for multi-valued string fields. \
           Note: this only adds new fields; existing fields cannot be modified. \
           Solr's Schema API is transactional — if any command in the batch fails, \
-          none are applied. On failure, fix the invalid field(s) and retry the whole batch.""",
+          none are applied. On failure, fix the invalid field(s) and retry the whole batch. \
+          Use it before indexing when a field needs a type Solr would not guess from the \
+          data, such as a string to facet on or a date to sort by. Returns collection and \
+          addedNames, the names of the added fields in input order.""",
       generateOutputSchema = true)
   public SchemaUpdateResult addFields(
       @McpToolParam(description = COLLECTION_PARAM_DESCRIPTION) String collection,
@@ -497,7 +502,9 @@ public class SchemaService {
           (3) autocomplete: className=solr.TextField with separate indexAnalyzer using EdgeNGramFilterFactory \
           and queryAnalyzer without it. \
           After adding a type, use add-fields to create fields of that type. \
-          Solr's Schema API is transactional — if any command in the batch fails, none are applied.""",
+          Use it when no existing field type in get-schema fits the analysis a field needs. \
+          Solr's Schema API is transactional — if any command in the batch fails, none are applied. \
+          Returns collection and addedNames, the names of the added field types in input order.""",
       generateOutputSchema = true)
   public SchemaUpdateResult addFieldTypes(
       @McpToolParam(description = COLLECTION_PARAM_DESCRIPTION) String collection,

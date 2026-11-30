@@ -441,8 +441,11 @@ public class CollectionService {
       annotations = @McpTool.McpAnnotations(readOnlyHint = true),
       description =
           """
-          List the names of the collections in the cluster. For their shards, replicas and \
-          nodes use get-cluster-status; aliases are listed by list-aliases.""")
+          List the names of all collections in the Solr cluster. Call this first when the \
+          user has not named a collection, to check that a collection exists before searching \
+          or indexing, or to pick a free name for create-collection. Aliases are not included; \
+          use list-aliases for those, and get-cluster-status for shards, replicas and nodes. \
+          Returns a list of objects with name; empty when the cluster has no collections.""")
   public List<Collection> listCollections() {
     return collections(Level.WARN);
   }
@@ -518,14 +521,18 @@ public class CollectionService {
       description =
           """
           Get index size and performance metrics for a Solr collection: document and segment \
-          counts from the index, and cache and request handler statistics. It does not \
-          describe fields; use list-fields for the fields that hold data. Before Solr 9.11 \
-          and 10.1, numDocs and segmentCount of a collection with more than one shard are \
-          one shard's. caches and handlers are those of the one core named in \
-          metricsCore, not the whole collection, and are omitted when Solr's \
-          /admin/metrics API does not provide them; this is expected and not an error. A \
-          cache's hitRatio is 1.0 when it has had no lookups. handlers times (totalTime, \
-          avgTimePerRequest) are in nanoseconds.""",
+          counts from the index, and cache and request handler statistics. Use it when \
+          asked how big a collection is, to confirm documents landed after indexing, or to \
+          look into slow queries. It does not describe fields; use list-fields for the \
+          fields that hold data. Returns index (numDocs, segmentCount), query (time and \
+          total results of a match-all probe), caches (lookups, hit ratio, evictions and \
+          size of each searcher cache) and handlers (request, error and timeout counts and \
+          timings for /select and /update). Before Solr 9.11 and 10.1, numDocs and \
+          segmentCount of a collection with more than one shard are one shard's. caches and \
+          handlers are those of the one core named in metricsCore, not the whole collection, \
+          and are omitted when Solr's /admin/metrics API does not provide them; this is \
+          expected and not an error. A cache's hitRatio is 1.0 when it has had no lookups. \
+          handlers times (totalTime, avgTimePerRequest) are in nanoseconds.""",
       generateOutputSchema = true)
   public CollectionMetrics getCollectionStats(
       @McpToolParam(description = "Solr collection to get stats/metrics for") String collection) {
@@ -895,9 +902,13 @@ public class CollectionService {
       generateOutputSchema = true,
       description =
           """
-          Check that one collection answers queries: a ping plus its document count. It does not \
-          report replica state, so it can report healthy while a replica is down; use \
-          get-cluster-status for replicas and nodes.""")
+          Check that one collection answers queries: pings it, then counts its documents. \
+          Use it when a search or indexing call fails, or to confirm a collection is ready \
+          after create-collection. It does not report replica state, so it can report \
+          healthy while a replica is down; use get-cluster-status for replicas and nodes. \
+          An unhealthy collection is a normal result, not an error. Returns collection and \
+          healthy; when healthy, also pingMillis and numDocs; otherwise reason: \
+          COLLECTION_NOT_FOUND, SOLR_UNREACHABLE, PING_FAILED or QUERY_FAILED.""")
   public HealthStatus checkHealth(
       @McpToolParam(description = "Solr collection") String collection) {
     String actualCollection = extractCollectionName(collection);
@@ -962,7 +973,11 @@ public class CollectionService {
           Create a new Solr collection. By default it gets its own copy of the _default configset, \
           so its schema is independent of other collections. Pass configSet only to share an existing \
           configset; call list-configsets to see the available configsets. numShards and \
-          replicationFactor default to 1.""",
+          replicationFactor default to 1. Use it when the user asks for a new collection, or \
+          has data to index and no collection to hold it; call list-collections first, \
+          because the call fails if the name is taken. Returns name, configSet (the \
+          configset actually used, <name>.AUTOCREATED for a private copy), numShards and \
+          replicationFactor.""",
       generateOutputSchema = true)
   public CollectionCreationResult createCollection(
       @McpToolParam(description = "Name of the collection to create") String name,

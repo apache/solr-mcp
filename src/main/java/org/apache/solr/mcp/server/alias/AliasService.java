@@ -91,7 +91,12 @@ public class AliasService {
   @McpTool(
       name = "list-aliases",
       annotations = @McpTool.McpAnnotations(readOnlyHint = true),
-      description = "List all Solr aliases, the collections they point to, and their properties")
+      description =
+          """
+          List every Solr alias in the cluster. Use this to find out what a name passed as a \
+          collection resolves to, or before create-alias or delete-alias to see what already \
+          exists. Returns a list sorted by alias name; each entry has name, collections (the \
+          collections it points to, in order) and properties. Empty when no aliases exist.""")
   public List<Alias> listAliases() {
     return aliases(LIST_ALIASES_FAILED);
   }
@@ -145,7 +150,11 @@ public class AliasService {
       description =
           """
           Create or update a Solr alias pointing to one or more collections. \
-          If the alias already exists, it is updated to point to the new collection(s).""",
+          If the alias already exists, it is updated to point to the new collection(s). \
+          Use it to give collections a stable name, to search several collections under \
+          one name, or to switch readers to a rebuilt collection without changing their \
+          queries. Returns the alias as Solr now stores it: name, collections and \
+          properties.""",
       generateOutputSchema = true)
   public Alias createAlias(
       @McpToolParam(description = "Name of the alias to create or update") String name,
@@ -187,7 +196,11 @@ public class AliasService {
   @McpTool(
       name = "delete-alias",
       annotations = @McpTool.McpAnnotations(destructiveHint = true),
-      description = "Delete a Solr alias. The underlying collection(s) are not affected.",
+      description =
+          """
+          Delete a Solr alias. The underlying collection(s) are not affected. Use it only when \
+          asked to remove an alias; to repoint one, call create-alias instead. Fails if the \
+          alias does not exist. Returns the name of the deleted alias.""",
       generateOutputSchema = true)
   public AliasDeletion deleteAlias(
       @McpToolParam(description = "Name of the alias to delete") String name) {
