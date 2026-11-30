@@ -22,7 +22,6 @@ import io.modelcontextprotocol.spec.McpSchema.Role;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -153,6 +152,18 @@ public class IndexingService {
 
   /** Leads the error text of a failed indexing tool. */
   static final String INDEXING_FAILED = "Indexing failed";
+
+  /** MCP tool name of {@link #indexJsonDocuments}; {@link Format#json} names it too. */
+  static final String INDEX_JSON_TOOL = "index-json-documents";
+
+  /** MCP tool name of {@link #indexCsvDocuments}; {@link Format#csv} names it too. */
+  static final String INDEX_CSV_TOOL = "index-csv-documents";
+
+  /** MCP tool name of {@link #indexXmlDocuments}; {@link Format#xml} names it too. */
+  static final String INDEX_XML_TOOL = "index-xml-documents";
+
+  /** MCP tool name of {@link #indexMarkdownDocuments}; {@link Format#markdown} names it too. */
+  static final String INDEX_MARKDOWN_TOOL = "index-markdown-documents";
 
   /** SolrJ client for communicating with Solr server */
   private final SolrClient solrClient;
@@ -501,93 +512,6 @@ public class IndexingService {
     }
   }
 
-  /** MCP tool name of {@link #indexJsonDocuments}. */
-  private static final String INDEX_JSON_TOOL = "index-json-documents";
-
-  /** MCP tool name of {@link #indexCsvDocuments}. */
-  private static final String INDEX_CSV_TOOL = "index-csv-documents";
-
-  /** MCP tool name of {@link #indexXmlDocuments}. */
-  private static final String INDEX_XML_TOOL = "index-xml-documents";
-
-  /** MCP tool name of {@link #indexMarkdownDocuments}. */
-  private static final String INDEX_MARKDOWN_TOOL = "index-markdown-documents";
-
-  /**
-   * The input formats the {@code index-data} prompt accepts, each mapped to the MCP tool that
-   * indexes it and that tool's payload parameter. The tool names are the same constants the
-   * {@code @McpTool} annotations use, so renaming a tool cannot leave the prompt pointing at a tool
-   * that no longer exists.
-   */
-  private enum IndexFormat {
-    JSON(INDEX_JSON_TOOL, "documents", "the documents as a JSON array of objects, not as a string"),
-    CSV(INDEX_CSV_TOOL, "csv", "the CSV text"),
-    XML(INDEX_XML_TOOL, "xml", "the XML text"),
-    MARKDOWN(
-        INDEX_MARKDOWN_TOOL,
-        "documents",
-        "the markdown documents, one string per document, each optionally starting with YAML front matter");
-
-    /** Alias accepted for {@link #MARKDOWN}. */
-    private static final String MARKDOWN_ALIAS = "md";
-
-    private final String toolName;
-    private final String paramName;
-    private final String payload;
-
-    /**
-     * @param toolName the MCP tool that indexes this format
-     * @param paramName the tool's payload parameter name, which is the Java parameter name the MCP
-     *     input schema is generated from
-     * @param payload prose describing what to pass for {@code paramName}
-     */
-    IndexFormat(String toolName, String paramName, String payload) {
-      this.toolName = toolName;
-      this.paramName = paramName;
-      this.payload = payload;
-    }
-
-    /** The canonical keyword, so the prompt reads "markdown" even for the {@code md} alias. */
-    String keyword() {
-      return name().toLowerCase(Locale.ROOT);
-    }
-
-    String toolName() {
-      return toolName;
-    }
-
-    String paramName() {
-      return paramName;
-    }
-
-    String payload() {
-      return payload;
-    }
-
-    /**
-     * Resolves a format keyword, ignoring case and surrounding whitespace.
-     *
-     * @throws IllegalArgumentException if {@code format} names no supported format
-     */
-    static IndexFormat parse(String format) {
-      String normalized = format.trim().toLowerCase(Locale.ROOT);
-      if (normalized.equals(MARKDOWN_ALIAS)) {
-        return MARKDOWN;
-      }
-      for (IndexFormat candidate : values()) {
-        if (candidate.keyword().equals(normalized)) {
-          return candidate;
-        }
-      }
-      List<String> keywords = new ArrayList<>();
-      for (IndexFormat candidate : values()) {
-        keywords.add(candidate.keyword());
-      }
-      throw new IllegalArgumentException(
-          "format must be one of " + String.join("/", keywords) + ", got: " + format);
-    }
-  }
-
   /**
    * MCP prompt that guides the client through indexing documents: verify the target schema, pick
    * the right indexing tool for the input format, and confirm the result.
@@ -618,7 +542,7 @@ public class IndexingService {
                   "Optional small sample of the input document(s) to ground field-shape decisions",
               required = false)
           @Nullable String sample) {
-    IndexFormat indexFormat = IndexFormat.parse(format);
+    Format indexFormat = Format.parse(format);
     String sampleSection =
         PromptText.optionalCodeBlock(
             sample,
@@ -662,7 +586,7 @@ public class IndexingService {
 				searching it.
 				"""
             .formatted(
-                indexFormat.keyword(),
+                indexFormat.name(),
                 collection,
                 collection,
                 sampleSection,
