@@ -30,7 +30,7 @@ Each numbered group is one PR off `main` (design D8). Merge order is 2, 4, 1, th
 
 ## 3. Search contract
 
-- [x] 3.1 Add the uniqueKey lookup with a per-collection cache (design D4). Add the uniqueKey to `fl` when the client's `fields` leaves it out. Verify: a unit test shows one Schema API call across repeated searches on the same collection.
+- [x] 3.1 Read the uniqueKey with the Schema API on every search (design D4). Add the uniqueKey to `fl` when the client's `fields` leaves it out. Verify: `SearchServiceIntegrationTest` reports a `sku` uniqueKey as `id`, and `SearchServiceTest.search_FieldsWithoutUniqueKey_AddsItToFl` adds it to a narrowed `fl`.
 - [x] 3.2 Replace `SearchResponse.documents` with `List<SearchHit(id, score?, fields)>` and `facets` with `List<FacetField(field, List<FacetValue(value, count)>)>`. Verify: `SearchServiceTest` and `SearchServiceIntegrationTest` cover a non-`id` uniqueKey, a request with `score`, a `fields` list without the uniqueKey, facet order, and no facets.
 - [x] 3.3 Confirm every optional component is `@Nullable` (design D2), update `SolrNativeHints`, and update the README and docs-site search pages and the `search-collection` prompt text where it describes the output. Verify: the 1.1 test passes for `search`, and `nativeTest -Pnative` is green.
 

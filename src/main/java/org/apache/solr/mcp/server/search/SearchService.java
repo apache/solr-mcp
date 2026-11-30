@@ -28,6 +28,7 @@ import java.util.Map;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.request.SolrQuery;
+import org.apache.solr.client.solrj.request.schema.SchemaRequest;
 import org.apache.solr.client.solrj.response.FacetField;
 import org.apache.solr.client.solrj.response.QueryResponse;
 import org.apache.solr.common.SolrDocument;
@@ -193,13 +194,13 @@ public class SearchService {
       identified.""";
 
   /**
-   * Failure for a hit without the remembered uniqueKey: the collection was deleted and created
-   * again with another schema since the key was read.
+   * Failure for a hit without a value for the uniqueKey, as from an alias whose collections declare
+   * different uniqueKeys.
    */
-  static final String SCHEMA_CHANGED_ERROR =
+  static final String MISSING_UNIQUE_KEY_ERROR =
       """
-      Search failed: the collection's schema changed since its unique key was read; retry the \
-      search.""";
+      Search failed: a hit has no value for the collection's unique key. An alias must point to \
+      collections that share one unique key.""";
 
   /** Rejection for a {@code fields} entry such as {@code id:name_s} when {@code id} is the key. */
   static final String RENAME_TO_UNIQUE_KEY_ERROR =
@@ -228,8 +229,6 @@ public class SearchService {
 
   private final SolrClient solrClient;
 
-  private final UniqueKeyCache uniqueKeys;
-
   /**
    * Constructs a new SearchService with the required SolrClient dependency.
    *
@@ -242,7 +241,6 @@ public class SearchService {
    */
   public SearchService(SolrClient solrClient) {
     this.solrClient = solrClient;
-    this.uniqueKeys = new UniqueKeyCache(solrClient);
   }
 
   /**
@@ -326,10 +324,9 @@ public class SearchService {
    * MCP clients to use.
    *
    * <p>Each hit reports the collection's uniqueKey value as its {@code id}. The uniqueKey is read
-   * with the Schema API ({@code GET /schema/uniquekey}) on the first search of each collection and
-   * again every few minutes, so the Solr account needs Solr's {@code schema-read} permission as
-   * well as {@code read}. A collection whose schema has no uniqueKey, which only standalone Solr
-   * allows, cannot be searched.
+   * with the Schema API ({@code GET /schema/uniquekey}) on every search, so the Solr account needs
+   * Solr's {@code schema-read} permission as well as {@code read}. A collection whose schema has no
+   * uniqueKey, which only standalone Solr allows, cannot be searched.
    *
    * @param collection The Solr collection to query
    * @param query The Solr query string (q parameter). Defaults to "*:*" if not specified
@@ -485,13 +482,13 @@ public class SearchService {
     }
 
     final String uniqueKey =
-        callSolr(collection, () -> uniqueKeys.get(collection))
-            .orElseThrow(
-                () -> {
-                  logger.warn(
-                      "Collection {} has no uniqueKey, so it cannot be searched", collection);
-                  return new IllegalStateException(NO_UNIQUE_KEY_ERROR);
-                });
+        callSolr(
+            collection,
+            () -> new SchemaRequest.UniqueKey().process(solrClient, collection).getUniqueKey());
+    if (!StringUtils.hasText(uniqueKey)) {
+      logger.warn("Collection {} has no uniqueKey, so it cannot be searched", collection);
+      throw new IllegalStateException(NO_UNIQUE_KEY_ERROR);
+    }
 
     // Every hit reports its uniqueKey value as id, so a narrowed fl must still return it, and no
     // other field may be renamed onto it.
@@ -514,14 +511,10 @@ public class SearchService {
     for (SolrDocument document : documents) {
       final SearchResponse.SearchHit hit = toHit(document, uniqueKey);
       if (hit == null) {
-        // Only a remembered uniqueKey that the collection no longer has (it was deleted and created
-        // again with another schema) leaves a hit without it; look it up afresh next time.
-        uniqueKeys.evict(collection);
-        logger.warn(
-            "A hit on collection {} has no value for its remembered uniqueKey {}; forgot the key",
-            collection,
-            uniqueKey);
-        throw new IllegalStateException(SCHEMA_CHANGED_ERROR);
+        // The uniqueKey is always in fl, so only a hit from a collection with another uniqueKey,
+        // behind an alias, lacks it.
+        logger.warn("A hit on {} has no value for the uniqueKey {}", collection, uniqueKey);
+        throw new IllegalStateException(MISSING_UNIQUE_KEY_ERROR);
       }
       hits.add(hit);
     }
