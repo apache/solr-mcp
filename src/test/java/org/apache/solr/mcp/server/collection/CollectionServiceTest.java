@@ -383,7 +383,7 @@ class CollectionServiceTest {
     NamedList<Object> indexInfo = new NamedList<>();
     indexInfo.add("segmentCount", 5);
     when(lukeResponse.getIndexInfo()).thenReturn(indexInfo);
-    when(lukeResponse.getNumDocs()).thenReturn(1000);
+    when(lukeResponse.getNumDocs()).thenReturn(1000L);
 
     IndexStats result = collectionService.buildIndexStats(lukeResponse);
 
@@ -395,7 +395,7 @@ class CollectionServiceTest {
   void buildIndexStats_WithNullSegmentCount() {
     NamedList<Object> indexInfo = new NamedList<>();
     when(lukeResponse.getIndexInfo()).thenReturn(indexInfo);
-    when(lukeResponse.getNumDocs()).thenReturn(1000);
+    when(lukeResponse.getNumDocs()).thenReturn(1000L);
 
     IndexStats result = collectionService.buildIndexStats(lukeResponse);
 
