@@ -491,7 +491,10 @@ public class CollectionService {
   @McpTool(
       name = "list-collections",
       annotations = @McpTool.McpAnnotations(readOnlyHint = true),
-      description = "List solr collections")
+      description =
+          """
+          List the names of the collections in the cluster. For their shards, replicas and \
+          nodes use get-cluster-status; aliases are listed by list-aliases.""")
   public List<Collection> listCollections() {
     return collections(Level.WARN);
   }
