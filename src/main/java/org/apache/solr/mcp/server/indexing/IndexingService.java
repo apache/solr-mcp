@@ -17,9 +17,12 @@
 package org.apache.solr.mcp.server.indexing;
 
 import io.micrometer.observation.annotation.Observed;
+import io.modelcontextprotocol.spec.McpSchema.GetPromptResult;
+import io.modelcontextprotocol.spec.McpSchema.Role;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -35,6 +38,7 @@ import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.util.ContentStreamBase;
 import org.apache.solr.mcp.server.indexing.documentcreator.IndexingDocumentCreator;
+import org.apache.solr.mcp.server.util.McpResults;
 import org.apache.solr.mcp.server.util.PromptNames;
 import org.apache.solr.mcp.server.util.PromptText;
 import org.jspecify.annotations.Nullable;
@@ -184,10 +188,11 @@ public class IndexingService {
       name = "index-json-documents",
       annotations = @McpTool.McpAnnotations(idempotentHint = true),
       description =
-          "Index documents passed as a JSON array of objects into Solr collection; one object"
-              + " per document, multi-valued fields as arrays, nested objects flattened with underscores."
-              + " Pass the array itself, not a JSON string. Field names are used as given; the response"
-              + " lists the field names as indexed")
+          """
+          Index documents passed as a JSON array of objects into Solr collection; one object \
+          per document, multi-valued fields as arrays, nested objects flattened with underscores. \
+          Pass the array itself, not a JSON string. Field names are used as given; the response \
+          lists the field names as indexed""")
   public String indexJsonDocuments(
       @McpToolParam(description = "Solr collection to index into") String collection,
       @McpToolParam(description = "Documents to index: a JSON array with one object per document")
@@ -223,9 +228,10 @@ public class IndexingService {
       name = "index-csv-documents",
       annotations = @McpTool.McpAnnotations(idempotentHint = true),
       description =
-          "Index documents from CSV string into Solr collection via Solr's CSV handler. The first row"
-              + " is the header and its column names are used as the field names, as given; repeat a column name"
-              + " to make that field multi-valued; empty cells are skipped")
+          """
+          Index documents from CSV string into Solr collection via Solr's CSV handler. The first row \
+          is the header and its column names are used as the field names, as given; repeat a column name \
+          to make that field multi-valued; empty cells are skipped""")
   public String indexCsvDocuments(
       @McpToolParam(description = "Solr collection to index into") String collection,
       @McpToolParam(description = "CSV string containing documents to index") String csv)
@@ -254,10 +260,11 @@ public class IndexingService {
       name = "index-xml-documents",
       annotations = @McpTool.McpAnnotations(idempotentHint = true),
       description =
-          "Index documents from Solr update XML into Solr collection: <add><doc><field name=\"id\">1</field>"
-              + "<field name=\"genres\">a</field><field name=\"genres\">b</field></doc></add>; repeat <field> for"
-              + " multi-valued fields. Only <add> blocks are accepted; delete and commit commands are rejected."
-              + " Field names are used as given")
+          """
+          Index documents from Solr update XML into Solr collection: <add><doc><field name="id">1</field>\
+          <field name="genres">a</field><field name="genres">b</field></doc></add>; repeat <field> for \
+          multi-valued fields. Only <add> blocks are accepted; delete and commit commands are rejected. \
+          Field names are used as given""")
   public String indexXmlDocuments(
       @McpToolParam(description = "Solr collection to index into") String collection,
       @McpToolParam(description = "Solr update XML: an <add> block of <doc> elements") String xml)
@@ -345,10 +352,11 @@ public class IndexingService {
       name = "index-markdown-documents",
       annotations = @McpTool.McpAnnotations(idempotentHint = true),
       description =
-          "Index markdown documents into Solr collection, one array element per document, extracting front matter, title, headings, and body text from each. "
-              + "Pass many documents in one call rather than one call per document. "
-              + "Do NOT use for JSON/CSV/XML input; use index-json-documents, index-csv-documents, or index-xml-documents instead. "
-              + "Only convert source content to markdown when there is no dedicated tool for the source format, and supply a stable 'id' in the YAML front matter when doing so.")
+          """
+          Index markdown documents into Solr collection, one array element per document, extracting front matter, title, headings, and body text from each. \
+          Pass many documents in one call rather than one call per document. \
+          Do NOT use for JSON/CSV/XML input; use index-json-documents, index-csv-documents, or index-xml-documents instead. \
+          Only convert source content to markdown when there is no dedicated tool for the source format, and supply a stable 'id' in the YAML front matter when doing so.""")
   public String indexMarkdownDocuments(
       @McpToolParam(description = "Solr collection to index into") String collection,
       @McpToolParam(
@@ -459,7 +467,7 @@ public class IndexingService {
   private record IndexTool(String format, String name, String paramName, String payload) {}
 
   private static IndexTool resolveIndexTool(String format) {
-    String normalized = format.trim().toLowerCase();
+    String normalized = format.trim().toLowerCase(Locale.ROOT);
     return switch (normalized) {
       case "json" ->
           new IndexTool(
@@ -495,9 +503,8 @@ public class IndexingService {
   @McpPrompt(
       name = PromptNames.INDEX_DATA,
       title = "Index documents into a Solr collection",
-      description =
-          "Guides the assistant through verifying the target schema, picking the right indexing tool for the input format, and confirming the result.")
-  public String indexDataPrompt(
+      description = PromptNames.INDEX_DATA_DESCRIPTION)
+  public GetPromptResult indexDataPrompt(
       @McpArg(name = "collection", description = "Target Solr collection name", required = true)
           String collection,
       @McpArg(
@@ -517,7 +524,10 @@ public class IndexingService {
             sample,
             "Sample input:",
             "No sample was provided. If the user has not pasted the documents yet, ask for them (or a representative subset) before indexing.");
-    return """
+    return McpResults.prompt(
+        PromptNames.INDEX_DATA_DESCRIPTION,
+        Role.USER,
+        """
 				You are indexing %s data into collection `%s` via MCP tools. Work incrementally and
 				verify after each step.
 
@@ -548,15 +558,15 @@ public class IndexingService {
 				Next step suggestion: once data is indexed, the `search-collection` prompt drives
 				searching it.
 				"""
-        .formatted(
-            indexTool.format(),
-            collection,
-            collection,
-            sampleSection,
-            indexTool.name(),
-            collection,
-            indexTool.paramName(),
-            indexTool.payload(),
-            collection);
+            .formatted(
+                indexTool.format(),
+                collection,
+                collection,
+                sampleSection,
+                indexTool.name(),
+                collection,
+                indexTool.paramName(),
+                indexTool.payload(),
+                collection));
   }
 }
