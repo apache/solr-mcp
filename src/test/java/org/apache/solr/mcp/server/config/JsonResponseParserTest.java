@@ -69,7 +69,11 @@ class JsonResponseParserTest {
     NamedList<Object> response =
         parse(
             """
-				{"facet_counts":{"facet_fields":{"genre":{"fantasy":10,"scifi":5}}}}
+				{
+				  "facet_counts": {
+				    "facet_fields": {"genre": {"fantasy": 10, "scifi": 5}}
+				  }
+				}
 				""");
 
     NamedList<Object> counts =
@@ -85,7 +89,11 @@ class JsonResponseParserTest {
     NamedList<Object> response =
         parse(
             """
-				{"facet_counts":{"facet_fields":{"genre":{}}}}
+				{
+				  "facet_counts": {
+				    "facet_fields": {"genre": {}}
+				  }
+				}
 				""");
 
     NamedList<Object> counts =
@@ -99,7 +107,13 @@ class JsonResponseParserTest {
     NamedList<Object> response =
         parse(
             """
-				{"responseHeader":{"warnings":[],"fields":["col1","col2"],"pairs":["a",1,"b",2]}}
+				{
+				  "responseHeader": {
+				    "warnings": [],
+				    "fields": ["col1", "col2"],
+				    "pairs": ["a", 1, "b", 2]
+				  }
+				}
 				""");
 
     @SuppressWarnings("unchecked")
@@ -115,9 +129,13 @@ class JsonResponseParserTest {
     NamedList<Object> response =
         parse(
             """
-				{"responseHeader":{"status":0,"QTime":1},
-				 "response":{"numFound":0,"start":0,"docs":[]},
-				 "facet_counts":{"facet_fields":{"genre":{},"author":{"asimov":3}}}}
+				{
+				  "responseHeader": {"status": 0, "QTime": 1},
+				  "response": {"numFound": 0, "start": 0, "docs": []},
+				  "facet_counts": {
+				    "facet_fields": {"genre": {}, "author": {"asimov": 3}}
+				  }
+				}
 				""");
 
     QueryResponse queryResponse = new QueryResponse();
@@ -136,7 +154,12 @@ class JsonResponseParserTest {
     NamedList<Object> response =
         parse(
             """
-				{"fields":{"numFound":{"type":"plongs","docs":1},"docs":{"type":"text_general","docs":1}}}
+				{
+				  "fields": {
+				    "numFound": {"type": "plongs", "docs": 1},
+				    "docs": {"type": "text_general", "docs": 1}
+				  }
+				}
 				""");
 
     NamedList<Object> fields = assertInstanceOf(NamedList.class, response.get("fields"));
@@ -149,8 +172,16 @@ class JsonResponseParserTest {
     NamedList<Object> response =
         parse(
             """
-				{"response":{"numFound":1,"start":0,"maxScore":1.5,
-				  "docs":[{"id":"1","price_d":1.1234567890123,"scores_d":[2.5]}]}}
+				{
+				  "response": {
+				    "numFound": 1,
+				    "start": 0,
+				    "maxScore": 1.5,
+				    "docs": [
+				      {"id": "1", "price_d": 1.1234567890123, "scores_d": [2.5]}
+				    ]
+				  }
+				}
 				""");
 
     SolrDocumentList docs = assertInstanceOf(SolrDocumentList.class, response.get("response"));
@@ -166,8 +197,18 @@ class JsonResponseParserTest {
     NamedList<Object> response =
         parse(
             """
-				{"responseHeader":{"status":0,"QTime":1},"schema":{"name":"default-config","version":1.7,
-				  "uniqueKey":"id","fields":[],"dynamicFields":[],"fieldTypes":[],"copyFields":[]}}
+				{
+				  "responseHeader": {"status": 0, "QTime": 1},
+				  "schema": {
+				    "name": "default-config",
+				    "version": 1.7,
+				    "uniqueKey": "id",
+				    "fields": [],
+				    "dynamicFields": [],
+				    "fieldTypes": [],
+				    "copyFields": []
+				  }
+				}
 				""");
 
     SchemaResponse schemaResponse = new SchemaResponse();
