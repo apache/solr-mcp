@@ -118,7 +118,9 @@ class OtlpExportIntegrationTest {
    */
   @BeforeEach
   void authenticateTestThread() {
-    var authentication = new TestingAuthenticationToken("otlp-test", null, "ROLE_USER");
+    var authentication =
+        new TestingAuthenticationToken(
+            "otlp-test", null, "SCOPE_solr:read", "SCOPE_solr:write", "SCOPE_solr:admin");
     SecurityContextHolder.getContext().setAuthentication(authentication);
   }
 
@@ -169,7 +171,10 @@ class OtlpExportIntegrationTest {
     // When: We execute multiple operations
     String testData =
         """
-				[{"id": "test1", "name": "Test 1"}, {"id": "test2", "name": "Test 2"}]
+				[
+				  {"id": "test1", "name": "Test 1"},
+				  {"id": "test2", "name": "Test 2"}
+				]
 				""";
 
     // Then: All operations should succeed
