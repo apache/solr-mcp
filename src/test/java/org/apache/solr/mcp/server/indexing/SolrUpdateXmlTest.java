@@ -39,7 +39,11 @@ class SolrUpdateXmlTest {
 				<?xml version="1.0" encoding="UTF-8"?>
 				<!-- shows -->
 				<add>
-				  <doc><field name="id">1</field><field name="genres">a</field><field name="genres">b</field></doc>
+				  <doc>
+				    <field name="id">1</field>
+				    <field name="genres">a</field>
+				    <field name="genres">b</field>
+				  </doc>
 				</add>
 				"""))
         .doesNotThrowAnyException();
