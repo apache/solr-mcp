@@ -30,13 +30,13 @@ Each numbered group is one PR off `main` (design D8). Merge order is 2, 4, 1, th
 
 ## 3. Search contract
 
-- [x] 3.1 Add the uniqueKey lookup with a per-collection cache (design D4). Add the uniqueKey to `fl` when the client's `fields` leaves it out. Verify: a unit test shows one Schema API call across repeated searches on the same collection.
+- [x] 3.1 Read the uniqueKey with the Schema API on every search (design D4). Add the uniqueKey to `fl` when the client's `fields` leaves it out. Verify: `SearchServiceIntegrationTest` reports a `sku` uniqueKey as `id`, and `SearchServiceTest.search_FieldsWithoutUniqueKey_AddsItToFl` adds it to a narrowed `fl`.
 - [x] 3.2 Replace `SearchResponse.documents` with `List<SearchHit(id, score?, fields)>` and `facets` with `List<FacetField(field, List<FacetValue(value, count)>)>`. Verify: `SearchServiceTest` and `SearchServiceIntegrationTest` cover a non-`id` uniqueKey, a request with `score`, a `fields` list without the uniqueKey, facet order, and no facets.
 - [x] 3.3 Confirm every optional component is `@Nullable` (design D2), update `SolrNativeHints`, and update the README and docs-site search pages and the `search-collection` prompt text where it describes the output. Verify: the 1.1 test passes for `search`, and `nativeTest -Pnative` is green.
 
 ## 4. Schema contract
 
-- [x] 4.1 Add the server-owned `FieldProperty` enum with camelCase JSON values. Make `FieldFlags` decode Luke letters into it. Verify: `FieldFlagsTest` covers every Luke letter Solr 9.4 and 10 emit.
+- [x] 4.1 Map `get-schema` from SolrJ's `SchemaRepresentation` and `list-fields` from SolrJ's `LukeResponse.FieldInfo`, decoding flag letters with `FieldInfo.parseFlags` into SolrJ's `FieldFlag`, written by constant name. Verify: `SchemaServiceTest` and `ListFieldsIntegrationTest` cover the decoded flags and the absence of Luke letters.
 - [x] 4.2 Rework `CollectionSchema`:
   - `Field`/`FieldType` declare the spec's properties as nullable booleans;
   - field types get `parameters: Map<String, String>`;
@@ -44,10 +44,10 @@ Each numbered group is one PR off `main` (design D8). Merge order is 2, 4, 1, th
   - all `other` maps are removed.
 
   Verify: tests cover an explicit `stored: false`, a dropped unknown field attribute, `positionIncrementGap` in `parameters`, and the `standard`/`lowercase` chain.
-- [x] 4.3 Rework `FieldListing` to a name-sorted `List<ListedField>` with `flags: Set<FieldProperty>`, and no `other` map. Verify: `list-fields` tests cover a dynamic-field-derived field, and the absence of Luke letters.
+- [x] 4.3 Rework `FieldListing` to a name-sorted `List<IndexedField>` with `flags: Set<FieldFlag>`, and no `other` map. Verify: `list-fields` tests cover a dynamic-field instance, and the absence of Luke letters.
 - [x] 4.4 Change `add-fields` to take `List<CollectionSchema.Field>` and `add-field-types` to take `List<CollectionSchema.FieldType>`, mapping to SolrJ's `SchemaRequest` builders. Required properties and types are enforced by the SDK's input validation; like other tool arguments, properties the contract does not name are not checked by the server. Verify: integration tests cover adding `year`/`pint`/`docValues` and a round trip of a field and of a text field type through `get-schema`.
 - [x] 4.5 Confirm every optional component is `@Nullable` (design D2), update `SolrNativeHints`, and update the README, the docs-site schema pages and the `view-schema`/`design-schema` prompt text that shows field JSON. Verify: `nativeTest -Pnative` is green, and the group-1 conformance test passes for the four schema tools when group 1 is rebased onto this group.
-- [x] 4.6 Add nullable `metadata: Map<String, Object>` to `Field` and `FieldType` for SOLR-18678's key-value metadata, read from a JSON object or a flat NamedList array and sent unchanged by `add-fields` and `add-field-types`; the key follows SOLR-18678 and may change. Verify: `SchemaServiceTest` covers the object and flat-array forms, absence, both add requests, and a `get-schema` to `add-fields` round trip.
+- [ ] 4.6 Deferred to #314: keep SOLR-18678's key-value `metadata` on `Field` and `FieldType`. SolrJ 10's `SchemaResponse` parses fields, dynamic fields and field types through `extractAttributeMap`, which drops every `NamedList` and `List` value, so the metadata never reaches `CollectionSchema`. #314 reads only the `metadata` key from the raw response `SchemaResponse.getResponse()` keeps, once SOLR-18678 is released and its key is settled, and adds the requirement to this capability then. Verify: `SchemaServiceTest` covers the JSON object and flat-array forms, absence, both add requests, and a `get-schema` to `add-fields` round trip.
 
 ## 5. Indexing contract
 
