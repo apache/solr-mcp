@@ -169,7 +169,10 @@ class OtlpExportIntegrationTest {
     // When: We execute multiple operations
     String testData =
         """
-				[{"id": "test1", "name": "Test 1"}, {"id": "test2", "name": "Test 2"}]
+				[
+				  {"id": "test1", "name": "Test 1"},
+				  {"id": "test2", "name": "Test 2"}
+				]
 				""";
 
     // Then: All operations should succeed
