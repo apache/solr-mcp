@@ -14,7 +14,7 @@
  * See the License for the specific language governing permissions and
  * limitations under the License.
  */
-package org.apache.solr.mcp.server.collection;
+package org.apache.solr.mcp.server.solrj;
 
 import org.apache.solr.common.util.NamedList;
 import org.jspecify.annotations.Nullable;
@@ -39,10 +39,9 @@ import org.jspecify.annotations.Nullable;
  * <p><strong>Common Use Cases:</strong>
  *
  * <ul>
- *   <li>Extracting metrics from Solr MBeans responses
+ *   <li>Extracting cache and handler metrics from {@code /admin/metrics} responses
  *   <li>Processing Luke handler index statistics
  *   <li>Converting admin API response values to typed objects
- *   <li>Handling cache and handler performance metrics
  * </ul>
  *
  * <p><strong>Thread Safety:</strong>
@@ -51,11 +50,11 @@ import org.jspecify.annotations.Nullable;
  * in concurrent environments and Spring service beans.
  *
  * @see org.apache.solr.common.util.NamedList
- * @see CollectionService
+ * @see org.apache.solr.mcp.server.collection.CollectionService
  */
-public class CollectionUtils {
+public final class NamedLists {
 
-  private CollectionUtils() {
+  private NamedLists() {
     // Utility class — prevent instantiation
   }
 

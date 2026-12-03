@@ -28,17 +28,6 @@ A field or dynamic-field object SHALL have `name`, `type` and, only for the prop
 - **WHEN** the schema declares a field attribute that is not one of the listed properties
 - **THEN** the field object does not contain it
 
-### Requirement: Field and field-type metadata is passed on whole
-A field, dynamic-field or field-type object SHALL have `metadata`, a JSON object, when the schema declares key-value metadata for it (SOLR-18678), such as `dc:description` or `ext:internal`. Its keys, their order and its values, including booleans, numbers, lists and nested objects, SHALL be passed on as Solr reports them. When Solr reports the metadata as a NamedList's flat `[key, value, …]` array, the object SHALL hold the same pairs, and a key the array repeats SHALL keep every value, as a list. The object SHALL be absent when the schema declares no metadata. `add-fields` and `add-field-types` SHALL send `metadata` to Solr unchanged. The key follows SOLR-18678 and may change before that issue is released.
-
-#### Scenario: A described field
-- **WHEN** the `id` field declares metadata `dc:description` = `"unique document identifier"` and `ext:internal` = `false`
-- **THEN** its object has `metadata` `{"dc:description":"unique document identifier","ext:internal":false}`
-
-#### Scenario: No metadata
-- **WHEN** a field declares no metadata
-- **THEN** its object has no `metadata` property
-
 ### Requirement: Field types have a class, declared properties, analyzers and class parameters
 A field-type object SHALL have:
 - `name` and `className`.
@@ -60,21 +49,16 @@ An analyzer object SHALL have `charFilters`, `tokenizer` and `filters`. Each com
 ### Requirement: Listed fields are a list with effective properties and document counts
 `list-fields` SHALL return `fields` as a list ordered by field name. Each entry has:
 - `name` and `type`.
-- `flags`, the list of properties in effect for the field. They use the schema contract's property names, plus `tokenized`, `storeOffsetsWithPositions`, `lazy` and `binary`, which Luke reports but a schema does not declare.
-- `dynamicBase` when the field comes from a dynamic field.
-- `docs` when Solr reports a document count.
+- `flags`, the list of properties in effect for the field, named by SolrJ's `FieldFlag` constants (`INDEXED`, `STORED`, `DOC_VALUES`, `MULTI_VALUED`, …).
+- `docs`, the number of documents with terms in the field; 0 when Solr does not count them.
 
 #### Scenario: A field created from a dynamic field
 - **WHEN** the index holds `title_s` created from dynamic field `*_s`
-- **THEN** its entry has `name` `title_s`, `dynamicBase` `*_s`, and `flags` containing `indexed`
-
-#### Scenario: A flag letter Solr adds later
-- **WHEN** Luke reports a field's flags with a letter the server does not know, alongside indexed and stored
-- **THEN** `flags` contains `indexed` and `stored`, and the unknown letter is left out
+- **THEN** its entry has `name` `title_s` and `flags` containing `INDEXED`
 
 #### Scenario: Effective flags are decoded
 - **WHEN** Solr reports a field as indexed, tokenized and stored
-- **THEN** `flags` contains `indexed` and `stored`, and Solr's letter encoding of the flags appears nowhere in the result
+- **THEN** `flags` contains `INDEXED`, `TOKENIZED` and `STORED`, and Solr's letter encoding of the flags appears nowhere in the result
 
 ### Requirement: Schema resources mirror the schema tools
 Reading `solr://{collection}/schema` SHALL return the JSON `get-schema` returns for that collection. Reading `solr://{collection}/fields` SHALL return the JSON `list-fields` returns.

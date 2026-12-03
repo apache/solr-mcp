@@ -24,10 +24,11 @@ src/main/java/org/apache/solr/mcp/server/
 │       ├── MarkdownDocumentCreator.java    # Markdown document parser (implements SolrDocumentCreator)
 │       ├── SolrDocumentCreator.java        # Common interface for document creators
 │       └── DocumentProcessingException.java # Indexing exceptions
+├── solrj/                              # Helpers for SolrJ client types
+│   └── NamedLists.java                # Lenient number reads from NamedList responses
 └── collection/                           # Collection management functionality
     ├── CollectionService.java         # MCP tools for collection operations
     ├── SchemaService.java             # MCP tool for schema retrieval
-    ├── CollectionUtils.java           # Collection utility methods
     └── Dtos.java                      # Collection-related DTOs (records)
 ```
 
@@ -52,16 +53,17 @@ Spring Boot configuration using properties files:
 
 ### Document Creators
 
-Server-side parsing exists only for JSON and Markdown, the formats Solr's update
-handlers do not accept directly:
+The document creators serve the document path: JSON and Markdown are converted into
+`SolrInputDocument`s on the server.
 
-- Uses field names as given, as the CSV and XML pass-throughs do
+- Uses field names as given, as the content-stream path does for CSV and XML
 - Supports nested JSON structures and multi-valued fields
 - Delegation via service composition (IndexingDocumentCreator) to the appropriate format-specific creator
 
-CSV and Solr update XML are forwarded to Solr as-is, field names as given. The only
-server-side step is `SolrUpdateXml`, which rejects any XML root other than `<add>`
-so the indexing tool cannot carry `<delete>` or `<commit>`.
+CSV and Solr update XML take the content-stream path: the payload is sent to Solr
+as-is, field names as given. The only server-side step is `SolrUpdateXml`, which
+rejects any XML root other than `<add>` so the indexing tool cannot carry
+`<delete>` or `<commit>`.
 
 ### DTOs
 
@@ -160,9 +162,10 @@ src/test/java/org/apache/solr/mcp/server/
 │   └── ShowsSampleDataIntegrationTest.java  # JSON/CSV/XML parity
 ├── collection/
 │   ├── CollectionServiceTest.java
-│   ├── CollectionUtilsTest.java
 │   ├── CollectionServiceIntegrationTest.java
 │   └── ConferenceEndToEndIntegrationTest.java
+├── solrj/
+│   └── NamedListsTest.java
 ├── schema/
 │   ├── SchemaServiceTest.java
 │   └── SchemaServiceIntegrationTest.java
