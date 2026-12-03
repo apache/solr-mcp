@@ -195,6 +195,7 @@ src/test/java/org/apache/solr/mcp/server/
 ├── LoggingConfigurationTest.java      # Guards the single logback-spring.xml rule
 ├── TestcontainersConfiguration.java   # Shared Solr container
 ├── alias/ cluster/ collection/ config/ indexing/ schema/ search/ security/ solrj/ util/
+├── skill/                             # Format checks for the Solr Agent Skill
 ├── modern/                            # MCP_PROTOCOL=modern over HTTP and STDIO
 ├── observability/                     # Tracing and OTLP export (LGTM container)
 └── containerization/                  # @Tag("docker-integration") only, run by dockerIntegrationTest
