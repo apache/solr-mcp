@@ -47,7 +47,9 @@ import org.apache.solr.common.SolrInputDocument;
  *
  * <pre>{@code
  * SolrDocumentCreator creator = new JsonDocumentCreator(JsonMapper.builder().build());
- * String jsonData = "[{\"title\":\"Document 1\",\"content\":\"Content here\"}]";
+ * String jsonData = """
+ *     [{"title": "Document 1", "content": "Content here"}]
+ *     """;
  * List<SolrInputDocument> documents = creator.create(jsonData);
  * }</pre>
  *
