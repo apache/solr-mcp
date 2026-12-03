@@ -24,10 +24,11 @@ src/main/java/org/apache/solr/mcp/server/
 │       ├── MarkdownDocumentCreator.java    # Markdown document parser (implements SolrDocumentCreator)
 │       ├── SolrDocumentCreator.java        # Common interface for document creators
 │       └── DocumentProcessingException.java # Indexing exceptions
+├── solrj/                              # Helpers for SolrJ client types
+│   └── NamedLists.java                # Lenient number reads from NamedList responses
 └── collection/                           # Collection management functionality
     ├── CollectionService.java         # MCP tools for collection operations
     ├── SchemaService.java             # MCP tool for schema retrieval
-    ├── CollectionUtils.java           # Collection utility methods
     └── Dtos.java                      # Collection-related DTOs (records)
 ```
 
@@ -160,9 +161,10 @@ src/test/java/org/apache/solr/mcp/server/
 │   └── ShowsSampleDataIntegrationTest.java  # JSON/CSV/XML parity
 ├── collection/
 │   ├── CollectionServiceTest.java
-│   ├── CollectionUtilsTest.java
 │   ├── CollectionServiceIntegrationTest.java
 │   └── ConferenceEndToEndIntegrationTest.java
+├── solrj/
+│   └── NamedListsTest.java
 ├── schema/
 │   ├── SchemaServiceTest.java
 │   └── SchemaServiceIntegrationTest.java
