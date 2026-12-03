@@ -161,7 +161,7 @@ public class ClusterService {
           List the configsets in the cluster. Names ending in .AUTOCREATED are private copies, \
           each owned by one collection. Pass any other name as configSet to \
           create-collection to share it. get-cluster-status shows which configset each \
-          collection uses (configName).""")
+          collection uses (configName). Returns a list of objects with name, sorted by name.""")
   public List<ConfigSet> listConfigSets() {
     ConfigSetAdminResponse.List response =
         SolrCalls.call(
