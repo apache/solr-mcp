@@ -31,7 +31,9 @@ import org.junit.jupiter.api.condition.DisabledInNativeImage;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.task.SimpleAsyncTaskExecutorBuilder;
 import org.springframework.boot.test.autoconfigure.json.JsonTest;
+import org.springframework.core.task.SimpleAsyncTaskExecutor;
 import org.springframework.util.ReflectionUtils;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -79,7 +81,14 @@ class SolrConfigAuthTest {
     SolrConfigurationProperties properties =
         new SolrConfigurationProperties("http://localhost:8983/solr/", username, password);
     SolrConfig config = new SolrConfig();
-    try (SolrClient client = config.solrClient(properties, new JsonResponseParser(jsonMapper))) {
+    try (SimpleAsyncTaskExecutor executor =
+            config.solrClientExecutor(new SimpleAsyncTaskExecutorBuilder());
+        SolrClient client =
+            config.solrClient(
+                properties,
+                new JsonResponseParser(jsonMapper),
+                config.solrRequestWriter(),
+                executor)) {
       HttpJdkSolrClient httpClient = assertInstanceOf(HttpJdkSolrClient.class, client);
       Field field = ReflectionUtils.findField(httpClient.getClass(), "basicAuthAuthorizationStr");
       assertNotNull(field, "SolrJ field 'basicAuthAuthorizationStr' not found");
