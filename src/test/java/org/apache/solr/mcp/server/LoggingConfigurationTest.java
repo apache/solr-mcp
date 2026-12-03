@@ -98,8 +98,9 @@ class LoggingConfigurationTest {
     for (String location : STANDARD_LOGBACK_LOCATIONS) {
       assertThat(getClass().getClassLoader().getResource(location))
           .as(
-              "%s must not ship: Spring Boot would initialize from it and never load %s, "
-                  + "silently dropping every <springProfile> appender",
+              """
+              %s must not ship: Spring Boot would initialize from it and never load %s, \
+              silently dropping every <springProfile> appender""",
               location, SPRING_VARIANT)
           .isNull();
     }
@@ -114,8 +115,9 @@ class LoggingConfigurationTest {
   void bootResolvesTheSpringVariantByConvention() {
     assertThat(applicationProperties().getProperty("logging.config"))
         .as(
-            "logging.config is an operator override for an external file, not a way to pick between "
-                + "classpath files; leave it unset and let Boot find %s by convention",
+            """
+            logging.config is an operator override for an external file, not a way to pick between \
+            classpath files; leave it unset and let Boot find %s by convention""",
             SPRING_VARIANT)
         .isNull();
   }
@@ -133,8 +135,9 @@ class LoggingConfigurationTest {
 
     assertThat(StatusUtil.contextHasStatusListener(context))
         .as(
-            "LogbackServiceProvider prints the status list to stdout unless a listener is installed; "
-                + "%s must name one",
+            """
+            LogbackServiceProvider prints the status list to stdout unless a listener is installed; \
+            %s must name one""",
             Main.LOGBACK_STATUS_LISTENER_PROPERTY)
         .isTrue();
   }
@@ -167,9 +170,10 @@ class LoggingConfigurationTest {
     if (pattern != null) {
       assertThat(pattern)
           .as(
-              "application-stdio.properties sets logging.pattern.console to an empty value. Boot "
-                  + "exports it JVM-wide as CONSOLE_LOG_PATTERN (first writer wins) and logback rejects an empty "
-                  + "pattern, breaking any http-profile context started later in the same JVM")
+              """
+              application-stdio.properties sets logging.pattern.console to an empty value. Boot \
+              exports it JVM-wide as CONSOLE_LOG_PATTERN (first writer wins) and logback rejects an empty \
+              pattern, breaking any http-profile context started later in the same JVM""")
           .isNotBlank();
     }
   }
