@@ -582,14 +582,13 @@ class SearchServiceIntegrationTest {
     for (Map<String, Object> book : documents) {
       Object priceObj = book.get("price");
       double currentPrice;
-      if (priceObj instanceof List) {
-        List<?> priceList = (List<?>) priceObj;
+      if (priceObj instanceof List<?> priceList) {
         if (priceList.isEmpty()) {
           continue;
         }
         currentPrice = ((Number) priceList.getFirst()).doubleValue();
-      } else if (priceObj instanceof Number) {
-        currentPrice = ((Number) priceObj).doubleValue();
+      } else if (priceObj instanceof Number priceNumber) {
+        currentPrice = priceNumber.doubleValue();
       } else {
         continue;
       }
@@ -659,14 +658,13 @@ class SearchServiceIntegrationTest {
     if (priceObj == null) {
       return OptionalDouble.empty();
     }
-    if (priceObj instanceof List) {
-      List<?> priceList = (List<?>) priceObj;
+    if (priceObj instanceof List<?> priceList) {
       if (priceList.isEmpty()) {
         return OptionalDouble.empty();
       }
       return OptionalDouble.of(((Number) priceList.getFirst()).doubleValue());
-    } else if (priceObj instanceof Number) {
-      return OptionalDouble.of(((Number) priceObj).doubleValue());
+    } else if (priceObj instanceof Number priceNumber) {
+      return OptionalDouble.of(priceNumber.doubleValue());
     }
     return OptionalDouble.empty();
   }
@@ -675,8 +673,8 @@ class SearchServiceIntegrationTest {
     List<String> ids = new ArrayList<>();
     for (Map<String, Object> doc : documents) {
       Object idObj = doc.get("id");
-      if (idObj instanceof List) {
-        ids.add(((List<?>) idObj).getFirst().toString());
+      if (idObj instanceof List<?> idValues) {
+        ids.add(idValues.getFirst().toString());
       } else if (idObj != null) {
         ids.add(idObj.toString());
       }
