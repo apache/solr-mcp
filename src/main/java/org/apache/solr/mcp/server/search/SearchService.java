@@ -136,13 +136,15 @@ public class SearchService {
 
   /** Remediation hint naming the {@code list-fields} tool; takes the collection. */
   static final String LIST_FIELDS_HINT_FORMAT =
-      ". Hint: call list-fields on collection '%s' to see the field names that"
-          + " hold data, dynamic-field instances such as name_s or price_d included.";
+      """
+      . Hint: call list-fields on collection '%s' to see the field names that \
+      hold data, dynamic-field instances such as name_s or price_d included.""";
 
   /** Remediation hint for an unparseable {@code q}. */
   static final String LUCENE_SYNTAX_HINT =
-      ". Hint: the q parameter uses Lucene query syntax; quote or escape"
-          + " special characters and check any {!...} local params.";
+      """
+      . Hint: the q parameter uses Lucene query syntax; quote or escape \
+      special characters and check any {!...} local params.""";
 
   /** Remediation hint naming the {@code list-collections} tool. */
   static final String LIST_COLLECTIONS_HINT =
@@ -150,8 +152,9 @@ public class SearchService {
 
   /** Rejection for {@code queryFields} combined with a local-params {@code query}. */
   static final String QUERY_FIELDS_WITH_LOCAL_PARAMS_ERROR =
-      "Search failed: queryFields cannot be combined with {!...} local params in query:"
-          + " put qf inside the local params, or drop the prefix.";
+      """
+      Search failed: queryFields cannot be combined with {!...} local params in query: \
+      put qf inside the local params, or drop the prefix.""";
 
   /**
    * Solr's {@code defType} request parameter. SolrJ has no constant for it; it lives in solr-core's
@@ -168,12 +171,14 @@ public class SearchService {
   private static final String LOCAL_PARAMS_PREFIX = "{!";
 
   private static final String CONNECTION_ERROR =
-      "Search failed: unable to communicate with Solr. Retry later;"
-          + " if it persists, ask the operator to check Solr availability and connection settings.";
+      """
+      Search failed: unable to communicate with Solr. Retry later; \
+      if it persists, ask the operator to check Solr availability and connection settings.""";
   private static final String RESPONSE_ERROR =
-      "Search failed: unable to process the Solr response."
-          + " If facetFields were supplied, call list-fields to check those fields or retry without facetFields;"
-          + " if it persists, ask the operator to check server logs and Solr compatibility.";
+      """
+      Search failed: unable to process the Solr response. \
+      If facetFields were supplied, call list-fields to check those fields or retry without facetFields; \
+      if it persists, ask the operator to check server logs and Solr compatibility.""";
 
   private final SolrClient solrClient;
 
@@ -294,9 +299,10 @@ public class SearchService {
       @McpToolParam(description = "Solr collection to query") String collection,
       @McpToolParam(
               description =
-                  "Solr q parameter. Lucene syntax, or plain terms when queryFields is set."
-                      + " Supports local params such as {!edismax qf='name author'} when"
-                      + " queryFields is not set. If none specified defaults to \"*:*\"",
+                  """
+                  Solr q parameter. Lucene syntax, or plain terms when queryFields is set. \
+                  Supports local params such as {!edismax qf='name author'} when \
+                  queryFields is not set. If none specified defaults to "*:*\"""",
               required = false)
           @Nullable String query,
       @McpToolParam(
@@ -308,8 +314,9 @@ public class SearchService {
           @Nullable List<String> facetFields,
       @McpToolParam(
               description =
-                  "Sort clauses applied in order. Each has 'field' (field name to sort"
-                      + " on) and 'order' ('asc' or 'desc', default 'asc'). Entries with blank fields are ignored",
+                  """
+                  Sort clauses applied in order. Each has 'field' (field name to sort \
+                  on) and 'order' ('asc' or 'desc', default 'asc'). Entries with blank fields are ignored""",
               required = false)
           @Nullable List<SortClause> sortClauses,
       @McpToolParam(description = "Starting offset for pagination", required = false)
@@ -318,16 +325,18 @@ public class SearchService {
           @Nullable Integer rows,
       @McpToolParam(
               description =
-                  "Solr fl parameter: fields to return, e.g. [\"id\", \"name\"]. score is always"
-                      + " included. If none specified, all stored fields are returned. Blank entries"
-                      + " are ignored",
+                  """
+                  Solr fl parameter: fields to return, e.g. ["id", "name"]. score is always \
+                  included. If none specified, all stored fields are returned. Blank entries \
+                  are ignored""",
               required = false)
           @Nullable List<String> fields,
       @McpToolParam(
               description =
-                  "Solr qf parameter: fields to search the query against, with optional boosts,"
-                      + " e.g. [\"name^2\", \"author\"]. Uses the eDisMax parser; cannot be combined"
-                      + " with a query that starts with {!...} local params. Blank entries are ignored",
+                  """
+                  Solr qf parameter: fields to search the query against, with optional boosts, \
+                  e.g. ["name^2", "author"]. Uses the eDisMax parser; cannot be combined \
+                  with a query that starts with {!...} local params. Blank entries are ignored""",
               required = false)
           @Nullable List<String> queryFields)
       throws SolrServerException, IOException {
@@ -484,21 +493,24 @@ public class SearchService {
       }
       return new SolrException(
           SolrException.ErrorCode.BAD_REQUEST,
-          "Search failed: Solr rejected the request. Check query syntax, query fields, filter queries,"
-              + " facet fields, sort clauses, and pagination; call list-fields to verify the field names, and facet and"
-              + " sort only on single-valued fields with D (docValues) in their schema flags.");
+          """
+          Search failed: Solr rejected the request. Check query syntax, query fields, filter queries, \
+          facet fields, sort clauses, and pagination; call list-fields to verify the field names, and facet and \
+          sort only on single-valued fields with D (docValues) in their schema flags.""");
     }
     if (e.code() == SolrException.ErrorCode.UNAUTHORIZED.code
         || e.code() == SolrException.ErrorCode.FORBIDDEN.code) {
       return new SolrException(
           SolrException.ErrorCode.getErrorCode(e.code()),
-          "Search failed: Solr denied access. Ask the operator to check the configured Solr credentials"
-              + " and collection permissions.");
+          """
+          Search failed: Solr denied access. Ask the operator to check the configured Solr credentials \
+          and collection permissions.""");
     }
     return new SolrException(
         SolrException.ErrorCode.getErrorCode(e.code()),
-        "Search failed: Solr could not complete the request. Retry later; if it persists,"
-            + " ask the operator to check Solr health and server logs.");
+        """
+        Search failed: Solr could not complete the request. Retry later; if it persists, \
+        ask the operator to check Solr health and server logs.""");
   }
 
   /**
