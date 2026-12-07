@@ -2,7 +2,7 @@
 
 The [MCP Inspector](https://github.com/modelcontextprotocol/inspector) is a web-based tool for testing and debugging MCP servers. It lets you browse available tools, invoke them interactively, and inspect responses.
 
-These steps are for Inspector v2 (checked against v2.9.0). The older 0.x releases have a different layout.
+These steps are for Inspector v2 (checked against v2.9.0, and the bearer-token steps against v2.17.0). The older 0.x releases have a different layout.
 
 ### Install ###
 
@@ -96,7 +96,10 @@ In the Inspector UI instead of the command line:
         curl -s -X POST http://localhost:8180/realms/solr-mcp/protocol/openid-connect/token \
           -d grant_type=client_credentials \
           -d client_id=solr-mcp-service \
-          -d client_secret=dev-only-not-a-secret | jq -r .access_token
+          -d client_secret=dev-only-not-a-secret \
+          --data-urlencode "scope=solr:write solr:admin" | jq -r .access_token
+
+    Without the `scope` parameter the token carries only `solr:read`, which covers the read tools, every resource, prompt and completion; the indexing tools need `solr:write` and the admin tools `solr:admin`. The `solr-mcp-service` service account holds both roles, so Keycloak grants both.
 
 2. On the server's card, open **Settings → Custom Headers → + Add Header**
 3. Set the key to `Authorization` and the value to `Bearer <token>`
@@ -106,7 +109,7 @@ The token's audience must match the URL the Inspector connects to, so use `http:
 
 ![MCP Inspector custom Authorization header](../../images/mcp-inspector-http-oauth-headers.png)
 
-With a valid token, tool calls succeed — here `check-health` on `films`:
+With a valid token, calls to the tools its scopes cover succeed — here `check-health` on `films`, which needs `solr:read`. A tool whose scope the token lacks returns `Access Denied`, the same as a call without a token:
 
 ![MCP Inspector check-health succeeding with a bearer token](../../images/mcp-inspector-http-oauth-success.png)
 
@@ -120,7 +123,7 @@ See the [HTTP security model](../security/http.md) for server-side OAuth2 setup 
 
 ## Resources, prompts and completions ##
 
-The **Resources** tab lists `solr://collections` and the `solr://{collection}/schema` and `solr://{collection}/fields` templates:
+The **Resources** tab lists `solr://collections` and `solr://cluster/status`, and the `solr://{collection}/schema` and `solr://{collection}/fields` templates:
 
 ![MCP Inspector reading the solr://collections resource](../../images/mcp-inspector-list-resources.png)
 
