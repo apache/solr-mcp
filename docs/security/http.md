@@ -6,9 +6,11 @@ covers the default STDIO transport.
 
 ## TL;DR
 
-HTTP mode is **secured by default**: the OAuth2 filter chain enforces
-authentication on every MCP tool call and every actuator endpoint except
-`/actuator/health`. Operators must configure an OAuth2 authorization server.
+HTTP mode is **secured by default**: the OAuth2 filter chain authenticates
+every actuator endpoint except `/actuator/health`, and `@PreAuthorize` on every
+MCP tool, resource, prompt and completion requires a token carrying
+`solr:read`, `solr:write` or `solr:admin` (see
+[Scoped authorization](#scoped-authorization)). Operators must configure an OAuth2 authorization server.
 The MCP Authorization specification mandates this — STDIO is the only transport
 that legitimately runs without auth.
 
@@ -50,13 +52,12 @@ http.authorizeHttpRequests(auth -> {
 
 - `/mcp` is permitted at the HTTP layer because Spring AI MCP routes the entire
   JSON-RPC stream through one path. **Per-tool authorization is enforced via
-  `@PreAuthorize("isAuthenticated()")` on every `@McpTool` method.** This is
-  the canonical pattern from
-  [`spring-ai-community/mcp-security` "secured tools" sample](https://github.com/spring-ai-community/mcp-security/blob/main/samples/sample-mcp-server-secured-tools/src/main/java/org/springaicommunity/mcp/security/sample/server/securedtools/HistoricalWeatherService.java).
+  `@PreAuthorize(McpAuthorities.READ)` / `WRITE` / `ADMIN` on every MCP endpoint.** This
+  replaces coarse authentication checks with fine-grained functional scopes.
 - `/actuator/health` stays anonymous so load balancers and orchestrators can
   probe liveness. Everything else under `/actuator` requires auth so an
-  unauthenticated caller cannot read the SBOM, scrape Prometheus metrics that
-  map the tool surface, or change log levels.
+  unauthenticated caller cannot read the SBOM, read `/actuator/metrics` data
+  that maps the tool surface, or change log levels.
 - CSRF is disabled because the API is stateless Bearer-token: no cookies, no
   session, no auto-attached credentials by browsers. See [Spring Security —
   When to use CSRF protection](https://docs.spring.io/spring-security/reference/features/exploits/csrf.html#csrf-when).
@@ -84,7 +85,7 @@ The `mcpServerOAuth2()` configurer wires a Spring Security
    expects from the running instance rather than guessing:
 
    ```bash
-   curl -s http://localhost:8080/.well-known/oauth-protected-resource | jq -r .resource
+   curl -s http://localhost:8080/.well-known/oauth-protected-resource/mcp | jq -r .resource
    # http://localhost:8080/mcp
    ```
 
@@ -106,8 +107,8 @@ resource URI. Per IdP:
 
 The CORS allowlist is intentionally narrow:
 
-- **Origins**: explicit allowlist (default: MCP Inspector's local proxy at
-  `http://localhost:6274`). Wildcards forbidden — combining `*` origin with
+- **Origins**: explicit allowlist (default: the MCP Inspector's origins,
+  `http://localhost:6274` and `http://127.0.0.1:6274`). Wildcards forbidden — combining `*` origin with
   credentials is the [classic CWE-942 misconfiguration](https://cwe.mitre.org/data/definitions/942.html).
 - **Methods**: `GET, POST, DELETE, OPTIONS` — the methods used by the MCP
   Streamable HTTP transport.
@@ -130,7 +131,7 @@ set to the resource URI (`curl`, the MCP Inspector CLI and Claude Code 2.1):
 | Request | Without a token | With a valid token |
 |---|---|---|
 | `initialize`, `tools/list` on `/mcp` | `200` — `/mcp` is `permitAll` | `200` |
-| `tools/call` on `/mcp` | `200` with `{"content":[{"text":"Access Denied"}],"isError":true}` — `@PreAuthorize` denies inside the tool | tool result |
+| `tools/call` on `/mcp` | `200` with `{"content":[{"type":"text","text":"Access Denied\nAccess Denied"}],"isError":true}` — `@PreAuthorize` denies inside the tool | tool result if the token carries the tool's scope ([Scoped authorization](#scoped-authorization)), otherwise `200` with `Access Denied` |
 | `/actuator/metrics` (any actuator except `health`) | `401` + `WWW-Authenticate` | `200` |
 | Anything, with an invalid or expired token | `401` + `WWW-Authenticate` naming the reason (`Jwt expired at …`, `The aud claim is not valid`, `Malformed token`) | — |
 
@@ -174,14 +175,45 @@ Interactive browser login (Claude Code `claude mcp login <name>`, the
 Inspector's OAuth flow) additionally needs a client registered at the IdP with
 the client's callback URL, and is not covered by these guides.
 
+## Scoped authorization
+
+Every MCP endpoint is gated by one of three independent, non-hierarchical scopes:
+
+| Scope | Authority Checked | Intended Purpose & Coverage |
+|---|---|---|
+| `solr:read` | `SCOPE_solr:read` | All read-only operations: `search`, `list-collections`, `get-collection-stats`, `check-health`, `get-schema`, `list-fields`, `list-aliases`, `get-cluster-status`, `list-configsets`, MCP resources (`solr://collections`, `solr://{collection}/schema`, `solr://{collection}/fields`, `solr://cluster/status`), MCP prompts (`search-collection`, `explore-collections`, `setup-collection`, `index-data`, `view-schema`, `design-schema`), and completions. |
+| `solr:write` | `SCOPE_solr:write` | Document indexing operations: `index-json-documents`, `index-csv-documents`, `index-xml-documents`, and `index-markdown-documents`. |
+| `solr:admin` | `SCOPE_solr:admin` | Administrative and schema-altering actions: `create-collection`, `create-alias`, `delete-alias`, `add-fields`, and `add-field-types`. |
+
+Tokens lacking the required scope are denied tool execution.
+
+### Granting the scopes
+
+1. In your IdP, create `solr:read`, `solr:write`, and `solr:admin`, and restrict who can receive `solr:write` and `solr:admin` to the users or service accounts that should hold them. Granting a scope to a *client* only controls what that client may ask for; if the IdP hands an optional scope to any user who requests it, any user can mint an admin token (in Keycloak, add role scope mappings — see [keycloak.md](keycloak.md#option-a-keycloak-client-scopes-recommended)). By default the server reads the standard `scope` claim, falling back to `scp`, each as a space-delimited string or a list, the same as Spring Security's `JwtGrantedAuthoritiesConverter`. For alternative claim mappings:
+   - Keycloak realm roles (`realm_access.roles`), with the roles named exactly `solr:read`, `solr:write` and `solr:admin` (the shipped realm's `solr-writer` and `solr-admin` roles do not match): `OAUTH2_AUTHORITIES_CLAIM_EXPRESSION=[realm_access][roles]`
+   - Auth0 RBAC (`permissions` array): `OAUTH2_AUTHORITIES_CLAIM_EXPRESSION=[permissions]`
+2. **Compatibility bridge:** If your IdP cannot issue these scopes yet, grant all three to every valid token with configuration only. This turns per-token scope enforcement off — every authenticated caller can use every tool:
+
+   ```properties
+   spring.security.oauth2.resourceserver.jwt.authorities-claim-expressions[0]={'solr:read','solr:write','solr:admin'}
+   ```
+
+   or in the environment:
+   ```bash
+   export OAUTH2_AUTHORITIES_CLAIM_EXPRESSION="{'solr:read','solr:write','solr:admin'}"
+   ```
+
+   > **Note:** In a properties file the `[0]` index is required so the configuration binder does not split the comma-separated list into separate expression strings. The `OAUTH2_AUTHORITIES_CLAIM_EXPRESSION` variable is bound at `[0]` for you.
+3. Decode a token from the IdP to confirm the scopes are present, then remove the compatibility bridge.
+
 ## Operational guidance
 
 ### Required for production
 
 1. **Set a real `OAUTH2_ISSUER_URI`** pointing at your authorization server.
    With the default (empty) value the filter chain answers `401`/`403` to
-   everything except `/actuator/health` and the anonymous `/mcp` handshake, so
-   no tool can be called; with an unreachable value the server fails to start,
+   everything except `/actuator/health` and `/mcp`, and every tool call on
+   `/mcp` returns `Access Denied` because no token can be validated; with an unreachable value the server fails to start,
    because the JWT decoder resolves the issuer eagerly.
 2. **Configure your IdP to populate `aud`** with the URL clients use to reach
    the server (see table above and §2).
