@@ -25,6 +25,14 @@ graalvm-native = "1.1.14"
 cyclonedx-plugin = "3.4.1"
 changelog-plugin = "2.5.0"
 
+# buildSrc only (license/RAT build logic and its tests)
+apache-rat-plugin = "0.11.0"
+# Typed reader for the CycloneDX SBOM. Pinned to the version the org.cyclonedx.bom plugin
+# (which writes the SBOM) already uses, so reader and writer share one model.
+cyclonedx-core-java = "13.1.0"
+# JUnit for buildSrc's tests; the application's JUnit is managed by Spring Boot's BOM.
+junit = "6.1.3"
+
 # Main dependencies
 spring-ai = "2.1.0"
 solr = "10.0.0"
@@ -100,6 +108,11 @@ commonmark-ext-yaml-front-matter = { module = "org.commonmark:commonmark-ext-yam
 # Error Prone
 errorprone-core = { module = "com.google.errorprone:error_prone_core", version.ref = "errorprone-core" }
 nullaway = { module = "com.uber.nullaway:nullaway", version.ref = "nullaway" }
+
+# buildSrc only
+apache-rat-gradle-plugin = { module = "org.nosphere.apache.rat:org.nosphere.apache.rat.gradle.plugin", version.ref = "apache-rat-plugin" }
+cyclonedx-core-java = { module = "org.cyclonedx:cyclonedx-core-java", version.ref = "cyclonedx-core-java" }
+junit-jupiter = { module = "org.junit.jupiter:junit-jupiter", version.ref = "junit" }
 
 # Micrometer Tracing
 

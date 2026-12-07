@@ -15,11 +15,25 @@
  * limitations under the License.
  */
 
-// buildSrc is a separate build with its own settings, so it declares its own repositories.
-// gradlePluginPortal() hosts the Apache RAT plugin marker (not published to Maven Central).
+// buildSrc is a separate build with its own settings, so it declares its own repositories
+// and imports the root version catalog itself.
 dependencyResolutionManagement {
     repositories {
+        // The Plugin Portal hosts the Apache RAT plugin marker (not published to Maven
+        // Central). It serves only the RAT plugin's own groups; everything else, including
+        // the plugin's dependencies, resolves from Maven Central.
+        exclusiveContent {
+            forRepository { gradlePluginPortal() }
+            filter {
+                includeGroup("org.nosphere.apache.rat")
+                includeGroup("org.nosphere.apache")
+            }
+        }
         mavenCentral()
-        gradlePluginPortal()
+    }
+    versionCatalogs {
+        create("libs") {
+            from(files("../gradle/libs.versions.toml"))
+        }
     }
 }
