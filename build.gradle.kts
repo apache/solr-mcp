@@ -215,7 +215,10 @@ dependencyManagement {
 //
 // build.time is excluded: it defaults to the current instant and is a task input, so it
 // changed build-info.properties on every build, which put processResources, test and
-// bootJar out of date and made the build cache miss every time. See
+// bootJar out of date and made the build cache miss every time. Spring Boot documents this
+// side effect and this exclusion:
+// https://docs.spring.io/spring-boot/4.2/gradle-plugin/integrating-with-actuator.html#integrating-with-actuator.build-info
+// See also
 // https://docs.gradle.org/current/userguide/best_practices_security.html#builds_should_be_reproducible
 //
 // When it executes:
