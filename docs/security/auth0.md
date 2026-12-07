@@ -25,6 +25,7 @@ is in [`http.md`](./http.md).
 
 ## Table of Contents
 
+- [Before you start: the audience](#before-you-start-the-audience)
 1. [Create Auth0 Application](#1-create-auth0-application)
 2. [Create Auth0 API](#2-create-auth0-api)
 3. [Authorize the Application for the API](#3-authorize-the-application-for-the-api)
@@ -36,6 +37,7 @@ is in [`http.md`](./http.md).
 - [Application Configuration Details](#application-configuration-details)
 - [Troubleshooting](#troubleshooting)
 - [Security Best Practices](#security-best-practices)
+- [References](#references)
 
 ## Before you start: the audience
 
@@ -46,7 +48,7 @@ server it is the public URL, e.g. `https://mcp.example.com/mcp`. Read it from a
 running server with:
 
 ```bash
-curl -s http://localhost:8080/.well-known/oauth-protected-resource | jq -r .resource
+curl -s http://localhost:8080/.well-known/oauth-protected-resource/mcp | jq -r .resource
 # http://localhost:8080/mcp
 ```
 
@@ -108,12 +110,17 @@ After creation, you'll see the application settings page. Note down:
     - **Signing Algorithm**: Leave as **RS256** (recommended)
 2. Click **Create**
 
-### Step 3: Configure API Permissions (Optional)
+### Step 3: Configure API Permissions (Scopes)
 
 1. Go to the **Permissions** tab
-2. Add scopes if needed (e.g., `read:schema`, `write:documents`)
-3. For basic setup, you can skip this and add permissions later. The shipped
-   server checks `isAuthenticated()` only; scopes are not evaluated.
+2. Add the three MCP scopes:
+   - `solr:read` — Read-only access to collections, schemas, and search
+   - `solr:write` — Write access to index JSON, CSV, XML, and markdown documents
+   - `solr:admin` — Administrative access to create collections, manage aliases, and alter schemas
+3. The machine-to-machine token from [step 4](#4-get-an-access-token) carries the permissions granted in [step 3](#3-authorize-the-application-for-the-api) in its `scope` claim, which the server reads by default, so no server configuration is needed. Only for user tokens from an API with **Enable RBAC** and **Add Permissions in the Access Token** turned on (the API's **Settings** tab, under RBAC Settings), read the `permissions` claim instead:
+   ```bash
+   export OAUTH2_AUTHORITIES_CLAIM_EXPRESSION="[permissions]"
+   ```
 
 ---
 
@@ -226,8 +233,9 @@ The server is ready when `curl http://localhost:8080/actuator/health` answers
 
 ## 6. Verify
 
-An unauthenticated tool call is denied inside the tool (HTTP `200`, JSON-RPC
-error); the same call with the token returns data. That contrast is the check
+An unauthenticated tool call is denied inside the tool (HTTP `200` with a
+tool result whose `isError` is `true`, not a JSON-RPC error); the same call
+with a token carrying `solr:read` returns data. That contrast is the check
 that the gate is live:
 
 ```bash
@@ -235,14 +243,14 @@ that the gate is live:
 curl -s -X POST http://localhost:8080/mcp \
   -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc":"2.0","method":"tools/call","id":1,"params":{"name":"list-collections","arguments":{}}}'
-# {"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"Access Denied"}],"isError":true}}
+# {"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"Access Denied\nAccess Denied"}],"isError":true}}
 
 # With the token → the collections
 curl -s -X POST http://localhost:8080/mcp \
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" -H "Accept: application/json, text/event-stream" \
   -d '{"jsonrpc":"2.0","method":"tools/call","id":2,"params":{"name":"list-collections","arguments":{}}}'
-# {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"[\"books\",\"films\"]"}],"isError":false}}
+# {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"[{\"name\":\"books\"},{\"name\":\"films\"}]"}],"isError":false}}
 ```
 
 To see *why* a token is rejected, ask a protected actuator endpoint, which
@@ -250,7 +258,7 @@ answers with a plain `401` and the reason:
 
 ```bash
 curl -s -i -H "Authorization: Bearer $TOKEN" http://localhost:8080/actuator/metrics | grep -i www-authenticate
-# 200 and no header → token valid
+# no output → token valid (curl -s -o /dev/null -w "%{http_code}\n" … prints 200)
 # ... error_description="... The aud claim is not valid" → wrong API identifier / wrong URL spelling
 # ... error_description="... Jwt expired at ..."          → request a new token
 ```
@@ -341,7 +349,8 @@ The script will:
 
 1. Request an access token from Auth0 using Client Credentials flow
 2. Display the token and expiration time
-3. Save the token to `.auth-token` file (with secure 600 permissions)
+3. Save the token to `.auth-token` in the repository root (mode 600), or to the
+   `--output` file; `--quiet` without `--output` only prints it
 
 ---
 
@@ -354,8 +363,8 @@ reference, the relevant entries in `src/main/resources/application-http.properti
 # Security toggle — HTTP mode is secured by default.
 http.security.enabled=${HTTP_SECURITY_ENABLED:true}
 
-# OAuth2 issuer. Empty by default: the filter chain then answers 401/403 to
-# everything except /actuator/health instead of crashing on a placeholder.
+# Empty by default: the filter chain then answers 401/403 to everything except
+# /actuator/health and /mcp (whose tools all deny) instead of crashing on a placeholder.
 spring.security.oauth2.resourceserver.jwt.issuer-uri=${OAUTH2_ISSUER_URI:}
 ```
 
@@ -380,7 +389,7 @@ spring.security.oauth2.resourceserver.jwt.issuer-uri=${OAUTH2_ISSUER_URI:}
 1. **`401` with `The aud claim is not valid`**
     - The API Identifier is not the server's resource URI. Compare
       `jwt_payload "$TOKEN" | jq .aud` with
-      `curl -s http://localhost:8080/.well-known/oauth-protected-resource | jq -r .resource`
+      `curl -s http://localhost:8080/.well-known/oauth-protected-resource/mcp | jq -r .resource`
     - The client dials the server under a different name than the one in the
       token (`127.0.0.1` vs `localhost`, or a public hostname). Use the same
       spelling everywhere
@@ -389,15 +398,19 @@ spring.security.oauth2.resourceserver.jwt.issuer-uri=${OAUTH2_ISSUER_URI:}
     - Request a new token; the default lifetime is 24 hours
 
 3. **Server exits at startup with `Unable to resolve the Configuration with the provided Issuer`**
-    - `OAUTH2_ISSUER_URI` is wrong or lacks the trailing slash, or the machine
-      cannot reach Auth0. Check with
+    - The domain in `OAUTH2_ISSUER_URI` is wrong, or the machine cannot reach
+      Auth0. Check with
       `curl https://your-tenant.auth0.com/.well-known/openid-configuration`
 
-4. **`access_denied` / `Unauthorized` from the token endpoint**
+4. **Server exits at startup with `The Issuer "https://your-tenant.auth0.com/" provided in the configuration did not match the requested issuer`**
+    - `OAUTH2_ISSUER_URI` lacks the trailing slash; set it to
+      `https://your-tenant.auth0.com/`
+
+5. **`access_denied` / `Unauthorized` from the token endpoint**
     - Verify Client ID and Client Secret are correct
     - Ensure the application is authorized for the API (step 3)
 
-5. **Every tool call returns `Access Denied` from an MCP client, no browser opens**
+6. **Every tool call returns `Access Denied` from an MCP client, no browser opens**
     - Expected when the client sends no token: the server does not challenge
       `/mcp` with `401`, so the client never starts OAuth. Configure the header
       as in [step 7](#7-connect-an-mcp-client)
@@ -408,7 +421,8 @@ spring.security.oauth2.resourceserver.jwt.issuer-uri=${OAUTH2_ISSUER_URI:}
 
 1. **Never commit secrets**: Use environment variables or secure vaults
 2. **Rotate credentials**: Regularly rotate Client Secrets
-3. **Use HTTPS in production**: Never use http:// for production callbacks
+3. **Use HTTPS in production**: serve `/mcp` over `https://` and use that
+   `https://…/mcp` URL as the API Identifier
 4. **Limit scopes**: Grant only necessary permissions
 5. **Monitor usage**: Use Auth0 Dashboard to monitor authentication attempts
 6. **Set token expiration**: Configure appropriate token lifetimes
