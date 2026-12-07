@@ -27,7 +27,7 @@ changelog-plugin = "2.5.0"
 
 # Main dependencies
 spring-ai = "2.1.0"
-solr = "10.0.0"
+solr = "10.1.0"
 mcp-server-security = "0.1.14"
 # spring-ai-typesafe: the judge and its input types, for the opt-in evals (test classpath only)
 typesafe = "0.4.0"
