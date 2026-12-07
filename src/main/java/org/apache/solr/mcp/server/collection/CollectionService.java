@@ -128,8 +128,9 @@ public class CollectionService {
   private static final Logger logger = LoggerFactory.getLogger(CollectionService.class);
 
   static final String COLLECTIONS_RESOURCE_ERROR =
-      "Failed to list Solr collections. Retry later; if it persists,"
-          + " ask the operator to check Solr availability and the server logs.";
+      """
+      Failed to list Solr collections. Retry later; if it persists, \
+      ask the operator to check Solr availability and the server logs.""";
 
   // ========================================
   // Constants for API Parameters and Paths
@@ -364,7 +365,9 @@ public class CollectionService {
           .sorted()
           .limit(MAX_COMPLETION_RESULTS)
           .toList();
-    } catch (SolrServerException | IOException _) {
+    } catch (SolrServerException | IOException e) {
+      // Completion is a best-effort hint: offer no suggestions rather than fail the request.
+      logger.debug("Collection name completion unavailable", e);
       return List.of();
     }
   }
@@ -519,11 +522,12 @@ public class CollectionService {
       name = "get-collection-stats",
       annotations = @McpTool.McpAnnotations(readOnlyHint = true),
       description =
-          "Get index size and performance metrics for a Solr collection: document and segment "
-              + "counts, and query, cache and handler stats. It does not describe fields; use "
-              + "list-fields for the fields that hold data. cacheStats and handlerStats may be"
-              + " null when Solr's /admin/metrics API does not provide them for the collection;"
-              + " this is expected and not an error.")
+          """
+          Get index size and performance metrics for a Solr collection: document and segment \
+          counts, and query, cache and handler stats. It does not describe fields; use \
+          list-fields for the fields that hold data. cacheStats and handlerStats may be \
+          null when Solr's /admin/metrics API does not provide them for the collection; \
+          this is expected and not an error.""")
   public SolrMetrics getCollectionStats(
       @McpToolParam(description = "Solr collection to get stats/metrics for") String collection)
       throws SolrServerException, IOException {
@@ -986,16 +990,18 @@ public class CollectionService {
       name = "create-collection",
       annotations = @McpTool.McpAnnotations(destructiveHint = false),
       description =
-          "Create a new Solr collection. By default it gets its own copy of the _default configset,"
-              + " so its schema is independent of other collections. Pass configSet only to share an existing"
-              + " configset. numShards and replicationFactor default to 1.")
+          """
+          Create a new Solr collection. By default it gets its own copy of the _default configset, \
+          so its schema is independent of other collections. Pass configSet only to share an existing \
+          configset. numShards and replicationFactor default to 1.""")
   public CollectionCreationResult createCollection(
       @McpToolParam(description = "Name of the collection to create") String name,
       @McpToolParam(
               description =
-                  "Omit, or pass _default, to get a private copy named <name>.AUTOCREATED that is"
-                      + " deleted with the collection. Any other name shares that configset: schema changes"
-                      + " made with add-fields apply to every collection that uses it.",
+                  """
+                  Omit, or pass _default, to get a private copy named <name>.AUTOCREATED that is \
+                  deleted with the collection. Any other name shares that configset: schema changes \
+                  made with add-fields apply to every collection that uses it.""",
               required = false)
           @Nullable String configSet,
       @McpToolParam(description = "Number of shards. Defaults to 1.", required = false)

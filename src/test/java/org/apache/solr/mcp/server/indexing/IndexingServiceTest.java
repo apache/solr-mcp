@@ -282,7 +282,14 @@ class IndexingServiceTest {
     when(solrClient.request(any(ContentStreamUpdateRequest.class), eq("test_collection")))
         .thenReturn(new NamedList<>());
     String xml =
-        "<add><doc><field name=\"id\">1</field><field name=\"title\">T</field></doc></add>";
+        """
+        <add>
+          <doc>
+            <field name="id">1</field>
+            <field name="title">T</field>
+          </doc>
+        </add>
+        """;
 
     String result = indexingService.indexXmlDocuments("test_collection", xml);
 
