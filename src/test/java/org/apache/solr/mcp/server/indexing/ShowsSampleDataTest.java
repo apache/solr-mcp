@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.mcp.server.indexing.documentcreator.JsonDocumentCreator;
 import org.apache.solr.mcp.server.indexing.documentcreator.MarkdownDocumentCreator;
@@ -38,15 +39,18 @@ import tools.jackson.databind.json.JsonMapper;
  * The {@code shows} sample dataset ships as {@code shows.json} and as {@code shows-markdown.md}.
  * These tests pin that the two representations yield the same 61 documents.
  *
- * <p>The Markdown form is one file holding 61 records, each its own YAML front matter block
- * followed by the show's title and description. Markdown has no record separator of its own, so
- * {@link MarkdownDocumentCreator#create(String)} splits on front matter blocks; this test is what
- * pins that a whole dataset survives the round trip rather than only a document or two.
+ * <p>The Markdown form is one file holding 61 shows, each its own YAML front matter block followed
+ * by the show's title and description. {@link MarkdownDocumentCreator#create(String)} takes one
+ * document, so the test hands it one show at a time, as a client passes one array element per
+ * document to {@code index-markdown-documents}.
  */
 @JsonTest
 class ShowsSampleDataTest {
 
   private static final int SHOWS = 61;
+
+  /** Where each show in the fixture starts: a front matter block opening with its id. */
+  private static final Pattern SHOW_START = Pattern.compile("(?m)^(?=---\nid: )");
 
   private final JsonDocumentCreator json;
 
@@ -69,8 +73,14 @@ class ShowsSampleDataTest {
   void theMarkdownFileParsesToTheSameDocumentsAsJson() throws Exception {
     Map<String, Map<String, List<String>>> expected =
         byId(json.create(resource("/shows.json")), "id");
-    Map<String, Map<String, List<String>>> actual =
-        byId(new MarkdownDocumentCreator().create(resource("/shows-markdown.md")), "id");
+    MarkdownDocumentCreator markdown = new MarkdownDocumentCreator();
+    List<SolrInputDocument> showDocuments =
+        SHOW_START
+            .splitAsStream(resource("/shows-markdown.md"))
+            .map(markdown::create)
+            .flatMap(List::stream)
+            .toList();
+    Map<String, Map<String, List<String>>> actual = byId(showDocuments, "id");
 
     assertThat(actual).hasSize(SHOWS);
     assertThat(actual.keySet()).isEqualTo(expected.keySet());
