@@ -45,7 +45,8 @@ of `git switch --track`, then `git pull --ff-only origin branch_1_0_0` and
 before continuing. Review the changes brought in from `main`; include only
 changes intended for this release.
 
-Set the exact release version in `build.gradle.kts`.
+Set the exact release version in `build.gradle.kts`, and set `version` and `appVersion` in
+`deploy/helm/solr-mcp/Chart.yaml` to the same value; CI fails when they differ.
 
 Promote the `[Unreleased]` section of `CHANGELOG.md` to the release version in
 the same commit. The promoted section is the change summary for the vote and
@@ -55,12 +56,13 @@ then review and publish the branch:
 
 ```bash
 sed -i 's/version = "1\.0\.0-SNAPSHOT"/version = "1.0.0"/' build.gradle.kts
+sed -i 's/1\.0\.0-SNAPSHOT/1.0.0/' deploy/helm/solr-mcp/Chart.yaml
 ./gradlew patchChangelog --console=plain -q
 rg -l -0 '1\.0\.0-SNAPSHOT' README.md dev-docs -g '*.md' -g '!release-process.md' \
   | xargs -0 -r sed -i 's/1\.0\.0-SNAPSHOT/1.0.0/g'
 git diff --check
-git diff -- build.gradle.kts CHANGELOG.md README.md dev-docs
-git add build.gradle.kts CHANGELOG.md README.md dev-docs
+git diff -- build.gradle.kts CHANGELOG.md README.md dev-docs deploy
+git add build.gradle.kts CHANGELOG.md README.md dev-docs deploy
 git commit -m "chore(release): prepare 1.0.0"
 git status --short                # expected: no output
 git push -u origin branch_1_0_0
@@ -204,7 +206,7 @@ short project description and links to the updated download page and release
 notes. ATR also verifies download availability before sending the announcement
 email and adding the release to its catalog; if propagation is incomplete,
 retry the form later. Check the sent announcement rather than sending a
-duplicate manually. Finally, bump `main` to the next `-SNAPSHOT` version.
+duplicate manually. Finally, bump `main` to the next `-SNAPSHOT` version (in `build.gradle.kts` and the Helm `Chart.yaml`).
 See [ATR's announcement instructions](https://releases.apache.org/docs/promoting-to-release#announcing).
 
 ## References

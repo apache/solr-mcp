@@ -377,52 +377,7 @@ image. Changes it has already made in Solr do not roll back with it.
 
 ### Using Kubernetes
 
-Example deployment:
-
-```yaml
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: solr-mcp
-spec:
-  replicas: 2
-  selector:
-    matchLabels:
-      app: solr-mcp
-  template:
-    metadata:
-      labels:
-        app: solr-mcp
-    spec:
-      containers:
-      - name: solr-mcp
-        image: ghcr.io/apache/solr-mcp:latest
-        env:
-        - name: SOLR_URL
-          value: "http://solr-service:8983/solr/"
-        - name: PROFILES
-          value: "http"
-        # OTLP export; inside the pod, the localhost:4318 default is the pod itself
-        - name: OTEL_TRACES_URL
-          value: "http://otel-collector:4318/v1/traces"
-        - name: OTEL_METRICS_URL
-          value: "http://otel-collector:4318/v1/metrics"
-        - name: OTEL_LOGS_URL
-          value: "http://otel-collector:4318/v1/logs"
-        ports:
-        - containerPort: 8080
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: solr-mcp
-spec:
-  selector:
-    app: solr-mcp
-  ports:
-  - port: 8080
-    targetPort: 8080
-```
+Use the Helm chart in `deploy/helm/solr-mcp/`; see [Kubernetes](../docs/kubernetes.md).
 
 ## Security Considerations
 
