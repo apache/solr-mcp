@@ -79,11 +79,22 @@ class SolrNativeHintsTest {
 
   @Test
   void registersMcpResponseRecordHints() {
-    assertTrue(
-        RuntimeHintsPredicates.reflection()
-            .onType(TypeReference.of("org.apache.solr.mcp.server.search.SearchResponse"))
-            .withMemberCategory(MemberCategory.INVOKE_DECLARED_CONSTRUCTORS)
-            .test(hints));
+    // Jackson reads each record's components through its accessors (methods).
+    for (String recordName :
+        List.of(
+            "org.apache.solr.mcp.server.search.SearchResponse",
+            "org.apache.solr.mcp.server.search.SearchResponse$SearchHit",
+            "org.apache.solr.mcp.server.search.SearchResponse$FacetField",
+            "org.apache.solr.mcp.server.search.SearchResponse$FacetValue")) {
+      assertTrue(
+          RuntimeHintsPredicates.reflection()
+              .onType(TypeReference.of(recordName))
+              .withMemberCategories(
+                  MemberCategory.INVOKE_DECLARED_CONSTRUCTORS,
+                  MemberCategory.INVOKE_DECLARED_METHODS)
+              .test(hints),
+          recordName);
+    }
   }
 
   /**
@@ -114,20 +125,38 @@ class SolrNativeHintsTest {
   }
 
   @Test
+  void registersIndexingResultHints() {
+    for (String type :
+        List.of(
+            "org.apache.solr.mcp.server.indexing.IndexingResult",
+            "org.apache.solr.mcp.server.indexing.IndexingResult$Format")) {
+      assertTrue(
+          RuntimeHintsPredicates.reflection()
+              .onType(TypeReference.of(type))
+              .withMemberCategories(
+                  MemberCategory.INVOKE_DECLARED_CONSTRUCTORS,
+                  MemberCategory.INVOKE_DECLARED_METHODS)
+              .test(hints),
+          type);
+    }
+  }
+
+  @Test
   void registersCollectionSchemaRecordHints() {
-    // Jackson builds these from Solr's response (constructors) and writes the catch-all
-    // back out through its @JsonAnyGetter accessor (methods), so both are needed.
+    // Jackson builds the input records for add-fields and add-field-types (constructors) and
+    // writes every record out through its accessors (methods), so both are needed.
     for (String record :
         List.of(
             "org.apache.solr.mcp.server.schema.CollectionSchema",
             "org.apache.solr.mcp.server.schema.CollectionSchema$Field",
             "org.apache.solr.mcp.server.schema.CollectionSchema$FieldType",
             "org.apache.solr.mcp.server.schema.CollectionSchema$Analyzer",
+            "org.apache.solr.mcp.server.schema.CollectionSchema$AnalyzerComponent",
             "org.apache.solr.mcp.server.schema.CollectionSchema$CopyField",
-            "org.apache.solr.mcp.server.schema.FieldFlags$NameSerializer",
-            "org.apache.solr.mcp.server.schema.FieldListing",
-            "org.apache.solr.mcp.server.schema.FieldListing$IndexedField",
-            "org.apache.solr.common.luke.FieldFlag")) {
+            "org.apache.solr.common.luke.FieldFlag",
+            "org.apache.solr.mcp.server.schema.IndexedField",
+            // Jackson instantiates this @JsonSerialize(contentUsing = ...) serializer reflectively
+            "org.apache.solr.mcp.server.schema.IndexedField$FlagNameSerializer")) {
       assertTrue(
           RuntimeHintsPredicates.reflection()
               .onType(TypeReference.of(record))

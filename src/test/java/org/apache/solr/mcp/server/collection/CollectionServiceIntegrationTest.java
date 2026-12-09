@@ -38,12 +38,12 @@ import org.apache.solr.mcp.server.collection.CollectionMetrics.CacheStats;
 import org.apache.solr.mcp.server.collection.CollectionMetrics.HandlerInfo;
 import org.apache.solr.mcp.server.collection.CollectionMetrics.HandlerStats;
 import org.apache.solr.mcp.server.collection.CollectionMetrics.IndexStats;
-import org.apache.solr.mcp.server.collection.CollectionMetrics.QueryStats;
 import org.apache.solr.mcp.server.indexing.IndexingService;
 import org.apache.solr.mcp.server.schema.CollectionSchema;
 import org.apache.solr.mcp.server.schema.SchemaService;
 import org.apache.solr.mcp.server.search.SearchResponse;
 import org.apache.solr.mcp.server.search.SearchService;
+import org.apache.solr.mcp.server.util.SolrCalls;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -54,6 +54,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.testcontainers.junit.jupiter.Testcontainers;
+import tools.jackson.databind.json.JsonMapper;
 
 @SpringBootTest
 @Import(TestcontainersConfiguration.class)
@@ -83,8 +84,10 @@ class CollectionServiceIntegrationTest {
 
   @Autowired private SolrClient solrClient;
 
+  @Autowired private JsonMapper jsonMapper;
+
   @BeforeAll
-  void setupCollectionWithData() throws Exception {
+  void setupCollectionWithData() {
     // 1. Create collection via CollectionService MCP tool
     CollectionCreationResult created =
         collectionService.createCollection(TEST_COLLECTION, null, null, null);
@@ -115,7 +118,7 @@ class CollectionServiceIntegrationTest {
   }
 
   @Test
-  void testListCollections() throws Exception {
+  void testListCollections() {
     List<String> collections =
         collectionService.listCollections().stream().map(Collection::name).toList();
 
@@ -138,7 +141,7 @@ class CollectionServiceIntegrationTest {
   }
 
   @Test
-  void testGetCollectionStats_reflectsIndexedData() throws Exception {
+  void testGetCollectionStats_reflectsIndexedData() {
     CollectionMetrics metrics = collectionService.getCollectionStats(TEST_COLLECTION);
 
     assertNotNull(metrics);
@@ -150,19 +153,13 @@ class CollectionServiceIntegrationTest {
     assertNotNull(indexStats.segmentCount());
     assertTrue(indexStats.segmentCount() >= 1, "Should have at least one segment after indexing");
 
-    // Query stats come from the *:* probe query inside getCollectionStats
-    QueryStats queryStats = metrics.query();
-    assertNotNull(queryStats);
-    assertTrue(queryStats.queryTime() >= 0, "queryTime is a non-negative millisecond count");
-    assertEquals(
-        DOC_COUNT, queryStats.totalResults(), "totalResults should match indexed document count");
-    assertEquals(0L, queryStats.start());
-
     if (!MBEANS_AVAILABLE) {
       assertNull(metrics.caches(), "Cache stats should be null without /admin/mbeans");
       assertNull(metrics.handlers(), "Handler stats should be null without /admin/mbeans");
       return;
     }
+
+    assertThat(metrics.metricsCore()).startsWith("solr.core." + TEST_COLLECTION + ".");
 
     // Cache stats should be present after warm-up queries
     assertNotNull(metrics.caches(), "Cache stats should not be null after queries ran");
@@ -201,9 +198,11 @@ class CollectionServiceIntegrationTest {
         assertThrows(
             IllegalArgumentException.class, () -> collectionService.getCollectionStats(missing));
 
-    assertTrue(
-        exception.getMessage().contains("Collection not found: " + missing),
-        "Message should name the missing collection: " + exception.getMessage());
+    assertEquals(
+        CollectionService.COLLECTION_STATS_FAILED + ": " + SolrCalls.collectionNotFound(missing),
+        exception.getMessage(),
+        "Message should name the missing collection");
+    assertNull(exception.getCause(), "Spring AI would append the cause's URL-bearing message");
   }
 
   @Test
@@ -242,6 +241,22 @@ class CollectionServiceIntegrationTest {
     assertEquals("films", collectionService.extractCollectionName("films_shard1_replica_n1"));
     assertEquals("products", collectionService.extractCollectionName("products_shard2_replica_n3"));
     assertEquals("", collectionService.extractCollectionName(""));
+  }
+
+  @Test
+  void getCollectionStats_doesNotCountItselfInTheHandlerStats() {
+    if (!MBEANS_AVAILABLE) {
+      return;
+    }
+    // The handler counters are cumulative. Two calls with no traffic in between must report the
+    // same /select request count; a probe query inside the tool would add one each time.
+    searchService.search(TEST_COLLECTION, "*:*", null, null, null, 0, 1); // /select has a counter
+    Long first =
+        collectionService.getCollectionStats(TEST_COLLECTION).handlers().selectHandler().requests();
+    Long second =
+        collectionService.getCollectionStats(TEST_COLLECTION).handlers().selectHandler().requests();
+
+    assertEquals(first, second);
   }
 
   @Test
@@ -323,7 +338,7 @@ class CollectionServiceIntegrationTest {
   }
 
   @Test
-  void createCollection_createsAndListable() throws Exception {
+  void createCollection_createsAndListable() {
     String name = "mcp_test_create_" + System.currentTimeMillis();
 
     CollectionCreationResult result = collectionService.createCollection(name, null, null, null);
@@ -371,7 +386,12 @@ class CollectionServiceIntegrationTest {
     assertEquals(
         List.of("leak183_platform"),
         schemaService
-            .addFields(second, List.of(Map.of("name", "leak183_platform", "type", "string")))
+            .addFields(
+                second,
+                List.of(
+                    jsonMapper.convertValue(
+                        Map.of("name", "leak183_platform", "type", "string"),
+                        CollectionSchema.Field.class)))
             .addedNames());
 
     assertEquals(first + ".AUTOCREATED", configNameOf(first));
@@ -400,7 +420,7 @@ class CollectionServiceIntegrationTest {
   }
 
   @Test
-  void testSearchVerifiesIndexedDocuments() throws Exception {
+  void testSearchVerifiesIndexedDocuments() {
     // Verify the documents we indexed are actually searchable via SearchService
     SearchResponse all =
         searchService.search(TEST_COLLECTION, "*:*", null, null, null, 0, DOC_COUNT);
