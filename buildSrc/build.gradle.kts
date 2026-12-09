@@ -23,21 +23,20 @@ plugins {
 }
 
 dependencies {
-    // Makes the Apache RAT plugin (id `org.nosphere.apache.rat`) available to the
-    // `org.apache.solr.mcp.rat` convention plugin's `plugins {}` block. The version lives
-    // here (mirroring how the junit dep below is pinned) since buildSrc does not read the
-    // root project's version catalog. Latest release as of writing; bump in lockstep with
-    // the plugin's upstream releases.
-    implementation("org.nosphere.apache.rat:org.nosphere.apache.rat.gradle.plugin:0.11.0")
+    // Versions come from the root gradle/libs.versions.toml, which buildSrc/settings.gradle.kts
+    // imports as `libs`.
 
-    // Typed reader for the CycloneDX SBOM. Pinned to the version the org.cyclonedx.bom plugin
-    // (which writes the SBOM) already uses, so reader and writer share one model.
-    implementation("org.cyclonedx:cyclonedx-core-java:13.1.0")
+    // Makes the Apache RAT plugin (id `org.nosphere.apache.rat`) available to the
+    // `org.apache.solr.mcp.rat` convention plugin's `plugins {}` block.
+    implementation(libs.apache.rat.gradle.plugin)
+
+    // Typed reader for the CycloneDX SBOM (see the catalog entry for why its version is pinned).
+    implementation(libs.cyclonedx.core.java)
 
     // Only used by the task unit tests under src/test (the main code needs no extra deps;
     // the Gradle API is provided by the kotlin-dsl plugin).
-    testImplementation("org.junit.jupiter:junit-jupiter:6.1.3")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
 }
 
 tasks.withType<Test>().configureEach {

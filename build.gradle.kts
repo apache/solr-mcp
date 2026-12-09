@@ -160,12 +160,6 @@ publishing {
     }
 }
 
-configurations {
-    compileOnly {
-        extendsFrom(configurations.annotationProcessor.get())
-    }
-}
-
 dependencies {
 
     developmentOnly(libs.bundles.spring.boot.dev)
@@ -218,7 +212,14 @@ dependencyManagement {
 //   - build.group: The group ID (e.g., "org.apache.solr")
 //   - build.name: The project name
 //   - build.version: The version (e.g., "1.0.0-SNAPSHOT")
-//   - build.time: The timestamp when the build was executed
+//
+// build.time is excluded: it defaults to the current instant and is a task input, so it
+// changed build-info.properties on every build, which put processResources, test and
+// bootJar out of date and made the build cache miss every time. Spring Boot documents this
+// side effect and this exclusion:
+// https://docs.spring.io/spring-boot/4.2/gradle-plugin/integrating-with-actuator.html#integrating-with-actuator.build-info
+// See also
+// https://docs.gradle.org/current/userguide/best_practices_security.html#builds_should_be_reproducible
 //
 // When it executes:
 //   - bootBuildInfo task runs before processResources during any build
@@ -231,7 +232,9 @@ dependencyManagement {
 //   - Dynamic JAR path resolution in tests (e.g., ClientStdio.java)
 //   - Application metadata exposure through /actuator/info endpoint
 springBoot {
-    buildInfo()
+    buildInfo {
+        excludes.set(setOf("time"))
+    }
 }
 
 // Testcontainers image pins live in gradle/libs.versions.toml; -Dsolr.test.image
@@ -246,7 +249,7 @@ val lgtmPin =
 val solrTestImage = System.getProperty("solr.test.image", solrPin)
 val lgtmTestImage = System.getProperty("lgtm.test.image", lgtmPin)
 
-tasks.withType<Test> {
+tasks.withType<Test>().configureEach {
     useJUnitPlatform {
         // Only exclude docker integration tests from regular test runs, not from dockerIntegrationTest
         if (name != "dockerIntegrationTest") {
@@ -258,11 +261,15 @@ tasks.withType<Test> {
         }
     }
     // McpClientStdioIntegrationTest spawns `java -jar build/libs/<bootJar>` as a
-    // subprocess. Without an explicit dependency, `:test` runs before `:bootJar`
+    // subprocess. Without the jar as an input, `:test` runs before `:bootJar`
     // (e.g., when invoked transitively by `nativeTest`), the jar is missing, the
     // subprocess silently fails, and the MCP client times out on initialize().
+    // Declaring it as an input (rather than dependsOn) also re-runs the tests when it changes.
     if (name != "dockerIntegrationTest") {
-        dependsOn(tasks.bootJar)
+        inputs
+            .files(tasks.bootJar)
+            .withPropertyName("bootJar")
+            .withPathSensitivity(PathSensitivity.NONE)
     }
     // Forward the Testcontainers image pins (or a per-run -D override) to test JVMs.
     systemProperty("solr.test.image", solrTestImage)
@@ -292,28 +299,33 @@ val unitTest =
         }
     }
 
-tasks.register<Test>("integrationTest") {
-    description = "Runs Testcontainers-based integration tests"
-    group = "verification"
+val integrationTest =
+    tasks.register<Test>("integrationTest") {
+        description = "Runs Testcontainers-based integration tests"
+        group = "verification"
 
-    useJUnitPlatform {
-        includeTags("integration")
+        useJUnitPlatform {
+            includeTags("integration")
+        }
+
+        testClassesDirs = sourceSets["test"].output.classesDirs
+        classpath = sourceSets["test"].runtimeClasspath
+
+        mustRunAfter(unitTest)
+        finalizedBy(tasks.jacocoTestReport)
+
+        reports {
+            html.outputLocation.set(layout.buildDirectory.dir("reports/integrationTest"))
+            junitXml.outputLocation.set(layout.buildDirectory.dir("test-results/integrationTest"))
+        }
     }
-
-    testClassesDirs = sourceSets["test"].output.classesDirs
-    classpath = sourceSets["test"].runtimeClasspath
-
-    mustRunAfter(unitTest)
-    finalizedBy(tasks.jacocoTestReport)
-
-    reports {
-        html.outputLocation.set(layout.buildDirectory.dir("reports/integrationTest"))
-        junitXml.outputLocation.set(layout.buildDirectory.dir("test-results/integrationTest"))
-    }
-}
 
 tasks.jacocoTestReport {
-    dependsOn(tasks.test)
+    // Report on whichever of the three finalizing test tasks ran. executionData(task) only
+    // orders the report after it (mustRunAfter) and skips a missing .exec file; the
+    // dependsOn(test) this replaces made the unitTest and integrationTest finalizers pull in
+    // the full `test` task, so `./gradlew unitTest` ran every test.
+    executionData(tasks.test.get(), unitTest.get(), integrationTest.get())
     reports {
         xml.required.set(true)
         html.required.set(true)
@@ -347,7 +359,7 @@ tasks.withType<JavaCompile>().configureEach {
 // when a Solr endpoint is unavailable). Each of those sites can be tightened by
 // extracting a local + assertNotNull, but the volume (~30 sites) makes that a
 // follow-up. Production code is fully enforced.
-tasks.named<JavaCompile>("compileTestJava") {
+tasks.compileTestJava {
     options.errorprone.disable("NullAway")
 }
 
@@ -356,14 +368,16 @@ tasks.named<JavaCompile>("compileTestJava") {
 // Spring Boot AOT-generated bean definitions. These generated sources contain
 // patterns (e.g., args.get(0)) that NullAway flags as nullable, but they are
 // correct code produced by the Spring AOT engine and cannot be modified.
-tasks.matching { it.name == "compileAotJava" || it.name == "compileAotTestJava" }.configureEach {
-    if (this is JavaCompile) {
+// Filtering by name (not tasks.matching) avoids realizing every task to test the condition.
+tasks
+    .withType<JavaCompile>()
+    .named { it == "compileAotJava" || it == "compileAotTestJava" }
+    .configureEach {
         options.errorprone {
             disableAllChecks.set(true)
             disable("NullAway")
         }
     }
-}
 
 tasks.build {
     dependsOn(tasks.spotlessApply)
