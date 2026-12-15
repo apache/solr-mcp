@@ -11,6 +11,19 @@ Solr MCP Server is a Spring AI Model Context Protocol (MCP) server that enables 
 - **Framework:** Spring Boot 4.2.0, Spring AI 2.1.0
 - **License:** Apache 2.0
 
+## Ask before doing
+
+These reach outside the checkout and cannot be taken back. Ask a human first, every time:
+
+- `./gradlew jib` in any form: it pushes an image to a registry. `jibDockerBuild` builds into the
+  local Docker daemon and is fine.
+- Dispatching `release-publish.yml`, `atr-release.yml` or `atr-release-test.yml`.
+- Any step of [dev-docs/release-process.md](dev-docs/release-process.md): pushing a
+  `releases/solr-mcp/*` tag, staging in ATR, starting or closing a vote on dev@solr.apache.org,
+  announcing.
+- Pointing `SOLR_URL` at anything but the local `compose.yaml` Solr or a Testcontainers instance.
+  The tools create collections, change schemas, index documents and delete aliases.
+
 ## Common Commands
 
 ```bash
@@ -109,15 +122,40 @@ docker run -p 8080:8080 --rm -e PROFILES=http \
 
 ## Architecture
 
-### MCP Tools (src/main/java/org/apache/solr/mcp/server/)
+### Package map (src/main/java/org/apache/solr/mcp/server/)
 
-Five service classes expose MCP tools via `@McpTool` annotations:
+Six service classes expose MCP tools via `@McpTool`. Prompts (`@McpPrompt`), resources
+(`@McpResource`) and completions (`@McpComplete`) live on the same classes:
 
-- **SearchService** (`search/`) - Full-text search with filtering, faceting, sorting, pagination
-- **IndexingService** (`indexing/`) - Document indexing supporting JSON, CSV, XML, and markdown formats
-- **CollectionService** (`collection/`) - List collections, get stats, health checks
-- **AliasService** (`alias/`) - List, create and delete collection aliases
-- **SchemaService** (`schema/`) - Schema introspection and additive modification (add-fields, add-field-types)
+- **SearchService** (`search/`) - `search`: full-text search with filtering, faceting, sorting, pagination
+- **IndexingService** (`indexing/`) - `index-json-documents`, `index-csv-documents`, `index-xml-documents`, `index-markdown-documents`
+- **CollectionService** (`collection/`) - `list-collections`, `get-collection-stats`, `check-health`, `create-collection`; the `solr://collections` resource and every `@McpComplete` handler
+- **AliasService** (`alias/`) - `list-aliases`, `create-alias`, `delete-alias`
+- **SchemaService** (`schema/`) - `get-schema`, `list-fields`, and the additive `add-fields`, `add-field-types`; the `solr://{collection}/schema` and `solr://{collection}/fields` resources
+- **ClusterService** (`cluster/`) - `get-cluster-status` (live nodes and every shard's and replica's state, mapped from Solr's CLUSTERSTATUS), `list-configsets`; the `solr://cluster/status` resource
+
+Packages without tools:
+
+- `config/` - `SolrConfig` (the SolrJ client: `JsonResponseParser` reads responses, `XMLRequestWriter`
+  sends updates), `SolrConfigurationProperties` (`solr.*`), `SolrNativeHints`,
+  `InstallOpenTelemetryAppender`, `ModernStdioTransportConfiguration` (STDIO under `MCP_PROTOCOL=modern`)
+- `security/` - HTTP profile only, both off when `HTTP_SECURITY_ENABLED=false`:
+  `HttpSecurityConfiguration` (OAuth2 resource server; `/mcp` is open at the URL level, `/actuator/**`
+  other than health needs a token) and `MethodSecurityConfiguration`, which enables the
+  `@PreAuthorize` checks on the tool methods that actually gate `/mcp`; `McpAuthorities` holds the
+  three scope expressions (`READ`, `WRITE`, `ADMIN` for `solr:read`, `solr:write`, `solr:admin`)
+  that every tool, resource, prompt and completion declares. A new endpoint takes the scope of what
+  it does, and an entry in `McpToolRegistrationTest.EXPECTED_ENDPOINT_SCOPES`
+- `solrj/` - `NamedLists`, typed reads of the values in SolrJ `NamedList` responses
+- `util/` - `SolrCalls`, which runs every tool's Solr calls and translates their failures (see
+  "MCP contracts" below); `McpResults`, which builds the prompt, resource and completion results;
+  `PromptArguments`, the `collection` argument name shared by the collection-scoped prompts and
+  `CollectionService`'s `@McpComplete` handlers (they must match byte-for-byte or completion fails
+  at runtime); `ResourceUris`, the resource URIs shared by `@McpResource` and `@McpComplete`; and
+  `SolrQueries`, the match-all query
+
+Why the project is built this way (Spring AI MCP, Jib): "Design Decisions" in
+[dev-docs/ARCHITECTURE.md](dev-docs/ARCHITECTURE.md).
 
 ### MCP contracts
 
@@ -136,13 +174,22 @@ Every tool, resource, prompt and completion accepts and returns types the server
 
   The translated exception has no cause, because Spring AI appends the root cause's message and SolrJ's messages quote the Solr URL; `SolrCalls` logs the original at `warn`. It is an `IllegalArgumentException` when Solr refused the request because of something in it, and an `IllegalStateException` otherwise. `check-health` is the exception to the rule: it catches its failures and returns a fixed `HealthStatus.Reason`.
 - **Resources** throw an `McpError` from `util/ResourceErrors`, never another exception: a `SolrCalls.NotFoundException` (a Solr 404) becomes the not-found error with `data.uri` (`-32002` on the 2025 revisions, `-32602` on 2026-07-28, picked by `McpResourceErrorsConfiguration` with the same `spring.ai.mcp.server.protocol` condition as the transport), and anything else `-32603` with the resource's fixed text. Spring AI 2.1.0 passes the `McpError` through only on 2026-07-28; on the 2025 revisions its callback wraps it in `-32602` with the method and class name, because it tests the reflective call's `InvocationTargetException` rather than its cause.
-- **Prompts** return `GetPromptResult` through `McpResults.prompt(description, role, text)`. Pick the role by speaker: `Role.USER` for instructions or a request to the model, which is every current prompt; `Role.ASSISTANT` only for text the model should treat as its own earlier reply. The description is the `*_DESCRIPTION` constant in `PromptNames`, shared with the annotation.
+- **Prompts** return `GetPromptResult` through `McpResults.prompt(description, role, text)`. Pick the role by speaker: `Role.USER` for instructions or a request to the model, which is every current prompt; `Role.ASSISTANT` only for text the model should treat as its own earlier reply. The service that declares a prompt holds its name and description as `*_PROMPT` and `*_PROMPT_DESCRIPTION` constants, and the description is shared with the annotation. A prompt name that `CollectionService` completes is public, so its `@McpComplete` references the same constant.
 - **Resources** return `McpResults.jsonResource(request.uri(), json)`, with the same JSON as the matching tool. The method takes the `ReadResourceRequest` Spring AI injects next to any URI-template variables, so the content echoes the URI the client read.
 - **Completions** return `McpResults.completion(matches, limit)`, which reports `total` and `hasMore`.
 
 `McpContractConformanceIntegrationTest` (legacy protocol) and `McpModernContractConformanceIntegrationTest` (modern) check that every published `outputSchema` describes an object, that the list tools publish none, and that every tool with a schema, called against a real Solr, succeeds (so its `structuredContent` passed the SDK's own validation against the schema), returns a first text block holding the same JSON as `structuredContent`, and carries no `success` or `message` property. A tool that publishes one needs an entry in `McpContractConformanceTestBase.SAMPLE_ARGUMENTS`.
 
 The same two tests call every tool that names a collection, alias or configset with one that does not exist, and `McpSolrUnreachableIntegrationTest` / `McpModernSolrUnreachableIntegrationTest` call every tool with `solr.url` pointing at a closed port. Each call must return `isError: true`, never a JSON-RPC error, with no `Error from server at`, `http://` or `https://` in its text. A new tool needs an entry in `McpToolFailures.MISSING_TARGET_ARGUMENTS` (or `TOOLS_WITHOUT_A_TARGET`).
+
+### Solr Agent Skill
+
+`src/main/resources/skills/solr/` holds an Agent Skill (`SKILL.md` + `references/`) about this
+server's tools, not about Solr: the Solr Reference Guide covers Solr itself. Keep it to server
+behaviour that the tool descriptions, prompts and server instructions do not already say.
+`SolrSkillFormatTest` enforces the Agent Skills format and the SEP-2640 size limits. When tool
+behaviour changes (error messages, response wording, id handling), update the skill in the same PR.
+Serving it over MCP is tracked in #280.
 
 ### Indexing paths: document and content stream
 
@@ -260,7 +307,8 @@ buildpacks (`bootBuildImage -Pnative`). Key configuration:
   - **Solr API model types** used by `CoreAdminResponse.getCoreStatus()`:
     `SolrJerseyResponse`, `ErrorInfo`, `CoreStatusResponse` and their nested types
   - **MCP tool response records** (invisible to AOT because the MCP framework uses
-    generic `Object` dispatch): `Alias`, `AliasDeletion`, `Collection`,
+    generic `Object` dispatch): `Alias`, `AliasDeletion`, `ClusterStatus` and its nested
+    records, `ConfigSet`, `Collection`,
     `CollectionCreationResult`, `HealthStatus` and its `Reason`, `CollectionMetrics` and its
     nested stats records, `SearchResponse` and its nested `SearchHit`,
     `FacetField` and `FacetValue`, `SortClause`,
@@ -404,7 +452,9 @@ modes.
 
 `native.yml` runs `dockerIntegrationTest` over a `[stdio, http]` matrix on
 every PR that touches native-related files, so both Paketo native variants
-are exercised. The Jib JVM path runs in `build-and-publish.yml`.
+are exercised. The Jib JVM image runs on every PR in `ci.yml`'s `docker-image` job
+(`./gradlew dockerIntegrationTest`). The `build` job also runs `rat`, which `./gradlew build`
+otherwise runs only after merge, in `build-and-publish.yml`.
 
 ### Solr Version Compatibility Testing
 
@@ -441,6 +491,8 @@ Environment variables:
 - `MCP_PROTOCOL`: MCP spec revision. Unset = 2025 revisions (`stateless` HTTP, `streamable`
   STDIO); `modern` = 2026-07-28. Sets `spring.ai.mcp.server.protocol`; fixed at build time in
   native images.
+- `HTTP_SECURITY_ENABLED`: HTTP mode is secured by default (`true`); `false` turns off OAuth2
+  and the `@PreAuthorize` checks
 - `OAUTH2_ISSUER_URI`: OAuth2 issuer URL (HTTP mode only)
 - `OTEL_SAMPLING_PROBABILITY`: trace sampling rate (default `1.0`)
 - `OTEL_TRACES_URL` / `OTEL_METRICS_URL` / `OTEL_LOGS_URL`: OTLP/HTTP endpoints

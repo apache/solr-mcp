@@ -47,6 +47,7 @@ import org.apache.solr.client.solrj.request.LukeRequest;
 import org.apache.solr.client.solrj.response.LukeResponse;
 import org.apache.solr.client.solrj.response.QueryResponse;
 import org.apache.solr.client.solrj.response.SolrPingResponse;
+import org.apache.solr.client.solrj.util.SolrIdentifierValidator;
 import org.apache.solr.common.SolrDocumentList;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.params.CollectionAdminParams;
@@ -432,7 +433,7 @@ class CollectionServiceTest {
 
     NamedList<Object> metricsResponse =
         wrapInMetricsResponse(createCacheCoreMetrics(), "test_collection");
-    when(solrClient.request(argThat(r -> r instanceof GenericSolrRequest)))
+    when(solrClient.request(argThat(request -> request instanceof GenericSolrRequest)))
         .thenReturn(metricsResponse);
 
     CollectionMetrics result = collectionService.getCollectionStats("test_collection");
@@ -450,7 +451,7 @@ class CollectionServiceTest {
     // Exactly one metrics call (combined cache+handler prefixes), no
     // list-collections pre-flight, and exactly one Luke request.
     verify(solrClient, never()).request(any(CollectionAdminRequest.List.class), any());
-    verify(solrClient, times(1)).request(argThat(r -> r instanceof GenericSolrRequest));
+    verify(solrClient, times(1)).request(argThat(request -> request instanceof GenericSolrRequest));
     ArgumentCaptor<LukeRequest> luke = ArgumentCaptor.forClass(LukeRequest.class);
     verify(solrClient).request(luke.capture(), eq("test_collection"));
     assertEquals(
@@ -1100,6 +1101,19 @@ class CollectionServiceTest {
         body.contains("Purpose:"), "Purpose line should be omitted when no purpose is provided");
   }
 
+  @Test
+  void setupCollectionPrompt_statesTheNameRuleSolrEnforces() {
+    String body = promptText(collectionService.setupCollectionPrompt("widgets", null));
+
+    // Solr accepts mixed case and periods, so the prompt must not tell the model to reject them.
+    assertEquals("Widgets.v2", SolrIdentifierValidator.validateCollectionName("Widgets.v2"));
+    assertThrows(
+        SolrException.class, () -> SolrIdentifierValidator.validateCollectionName("-widgets"));
+    assertFalse(body.contains("uppercase"), body);
+    assertTrue(body.contains("periods"), body);
+    assertTrue(body.contains("must not start with a hyphen"), body);
+  }
+
   // completeCollection tests
   @Test
   void completeCollection_WithMatchingPrefix_ReturnsMatches() throws Exception {
@@ -1197,7 +1211,7 @@ class CollectionServiceTest {
   void completeCollection_CapsResultsAtMax() throws Exception {
     List<String> many =
         IntStream.range(0, CollectionService.MAX_COMPLETION_RESULTS + 25)
-            .mapToObj(i -> String.format("c%04d", i))
+            .mapToObj(index -> String.format("c%04d", index))
             .toList();
     stubCollections(many);
 
