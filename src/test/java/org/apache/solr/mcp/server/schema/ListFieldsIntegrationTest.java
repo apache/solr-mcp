@@ -26,11 +26,11 @@ import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.GenericSolrRequest;
 import org.apache.solr.client.solrj.request.UpdateRequest;
-import org.apache.solr.common.SolrException;
 import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.luke.FieldFlag;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.mcp.server.TestcontainersConfiguration;
+import org.apache.solr.mcp.server.util.SolrCalls;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -79,7 +79,7 @@ class ListFieldsIntegrationTest {
   }
 
   @Test
-  void listsDynamicFieldInstancesByName() throws Exception {
+  void listsDynamicFieldInstancesByName() {
     Map<String, IndexedField> fields = fields(ONE_SHARD);
 
     IndexedField genre = fields.get("genre_s");
@@ -89,7 +89,7 @@ class ListFieldsIntegrationTest {
   }
 
   @Test
-  void pointFieldsHaveNoDocCount() throws Exception {
+  void pointFieldsHaveNoDocCount() {
     IndexedField year = fields(ONE_SHARD).get("year_i");
 
     assertNotNull(year, "year_i should be listed");
@@ -100,7 +100,7 @@ class ListFieldsIntegrationTest {
   }
 
   @Test
-  void decodesLukeFlagLettersIntoFieldFlags() throws Exception {
+  void decodesLukeFlagLettersIntoFieldFlags() {
     Map<String, IndexedField> fields = fields(ONE_SHARD);
 
     // _default: *_s is string (indexed, stored, docValues), *_i is pint (no multiValued)
@@ -132,9 +132,16 @@ class ListFieldsIntegrationTest {
 
   @Test
   void unknownCollectionFailsWithNotFound() {
-    SolrException e =
-        assertThrows(SolrException.class, () -> schemaService.listFields("no_such_collection_xyz"));
-    assertEquals(SolrException.ErrorCode.NOT_FOUND.code, e.code());
+    IllegalArgumentException e =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> schemaService.listFields("no_such_collection_xyz"));
+    assertEquals(
+        SchemaService.LIST_FIELDS_FAILED
+            + ": "
+            + SolrCalls.collectionNotFound("no_such_collection_xyz"),
+        e.getMessage());
+    assertNull(e.getCause(), "Spring AI would append the cause's URL-bearing message");
   }
 
   private void indexToShard(String shard, SolrInputDocument document) throws Exception {
@@ -152,7 +159,7 @@ class ListFieldsIntegrationTest {
   }
 
   /** The listing keyed by field name, after checking it is ordered by name. */
-  private Map<String, IndexedField> fields(String collection) throws Exception {
+  private Map<String, IndexedField> fields(String collection) {
     List<IndexedField> listing = schemaService.listFields(collection);
     List<String> names = listing.stream().map(IndexedField::name).toList();
     assertEquals(names.stream().sorted().toList(), names, "list-fields is ordered by name");

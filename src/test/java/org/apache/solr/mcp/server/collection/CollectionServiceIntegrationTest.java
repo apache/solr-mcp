@@ -44,6 +44,7 @@ import org.apache.solr.mcp.server.schema.CollectionSchema;
 import org.apache.solr.mcp.server.schema.SchemaService;
 import org.apache.solr.mcp.server.search.SearchResponse;
 import org.apache.solr.mcp.server.search.SearchService;
+import org.apache.solr.mcp.server.util.SolrCalls;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -87,7 +88,7 @@ class CollectionServiceIntegrationTest {
   @Autowired private JsonMapper jsonMapper;
 
   @BeforeAll
-  void setupCollectionWithData() throws Exception {
+  void setupCollectionWithData() {
     // 1. Create collection via CollectionService MCP tool
     CollectionCreationResult created =
         collectionService.createCollection(TEST_COLLECTION, null, null, null);
@@ -118,7 +119,7 @@ class CollectionServiceIntegrationTest {
   }
 
   @Test
-  void testListCollections() throws Exception {
+  void testListCollections() {
     List<String> collections =
         collectionService.listCollections().stream().map(Collection::name).toList();
 
@@ -141,7 +142,7 @@ class CollectionServiceIntegrationTest {
   }
 
   @Test
-  void testGetCollectionStats_reflectsIndexedData() throws Exception {
+  void testGetCollectionStats_reflectsIndexedData() {
     CollectionMetrics metrics = collectionService.getCollectionStats(TEST_COLLECTION);
 
     assertNotNull(metrics);
@@ -204,9 +205,11 @@ class CollectionServiceIntegrationTest {
         assertThrows(
             IllegalArgumentException.class, () -> collectionService.getCollectionStats(missing));
 
-    assertTrue(
-        exception.getMessage().contains("Collection not found: " + missing),
-        "Message should name the missing collection: " + exception.getMessage());
+    assertEquals(
+        CollectionService.COLLECTION_STATS_FAILED + ": " + SolrCalls.collectionNotFound(missing),
+        exception.getMessage(),
+        "Message should name the missing collection");
+    assertNull(exception.getCause(), "Spring AI would append the cause's URL-bearing message");
   }
 
   @Test
@@ -326,7 +329,7 @@ class CollectionServiceIntegrationTest {
   }
 
   @Test
-  void createCollection_createsAndListable() throws Exception {
+  void createCollection_createsAndListable() {
     String name = "mcp_test_create_" + System.currentTimeMillis();
 
     CollectionCreationResult result = collectionService.createCollection(name, null, null, null);
@@ -408,7 +411,7 @@ class CollectionServiceIntegrationTest {
   }
 
   @Test
-  void testSearchVerifiesIndexedDocuments() throws Exception {
+  void testSearchVerifiesIndexedDocuments() {
     // Verify the documents we indexed are actually searchable via SearchService
     SearchResponse all =
         searchService.search(TEST_COLLECTION, "*:*", null, null, null, 0, DOC_COUNT);

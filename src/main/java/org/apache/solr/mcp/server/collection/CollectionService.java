@@ -54,9 +54,12 @@ import org.apache.solr.mcp.server.collection.CollectionMetrics.QueryStats;
 import org.apache.solr.mcp.server.config.SolrConfigurationProperties;
 import org.apache.solr.mcp.server.util.McpResults;
 import org.apache.solr.mcp.server.util.PromptNames;
+import org.apache.solr.mcp.server.util.ResourceErrors;
+import org.apache.solr.mcp.server.util.SolrCalls;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.slf4j.event.Level;
 import org.springframework.ai.mcp.annotation.McpArg;
 import org.springframework.ai.mcp.annotation.McpComplete;
 import org.springframework.ai.mcp.annotation.McpPrompt;
@@ -109,10 +112,11 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p><strong>Error Handling:</strong>
  *
- * <p>Collection-level operations (listing, validation) propagate {@link SolrServerException} and
- * {@link IOException} so that callers (including the MCP framework) receive a clear error when Solr
- * is unreachable. Sub-metric operations (cache, handler) degrade gracefully and return {@code null}
- * when their specific endpoints are unavailable.
+ * <p>Collection-level operations (listing, stats, creation) call Solr through {@link SolrCalls},
+ * which translates a failure into an exception whose message the MCP client receives as an {@code
+ * isError} result, Solr unreachable included. {@code check-health} reports a fixed {@link
+ * HealthStatus.Reason} instead. Sub-metric operations (cache, handler) degrade gracefully and
+ * return {@code null} when their specific endpoints are unavailable.
  *
  * <p><strong>Example Usage:</strong>
  *
@@ -137,7 +141,8 @@ public class CollectionService {
 
   private static final Logger logger = LoggerFactory.getLogger(CollectionService.class);
 
-  static final String COLLECTIONS_RESOURCE_ERROR =
+  /** The fixed error text of {@code solr://collections} when the collections cannot be listed. */
+  public static final String COLLECTIONS_RESOURCE_ERROR =
       """
       Failed to list Solr collections. Retry later; if it persists, \
       ask the operator to check Solr availability and the server logs.""";
@@ -261,8 +266,14 @@ public class CollectionService {
   // Constants for Error Messages
   // ========================================
 
-  /** Error message prefix for collection not found exceptions */
-  private static final String COLLECTION_NOT_FOUND_ERROR = "Collection not found: ";
+  /** Leads the error text of a failed {@code list-collections}. */
+  static final String LIST_COLLECTIONS_FAILED = "Listing collections failed";
+
+  /** Leads the error text of a failed {@code get-collection-stats}. */
+  static final String COLLECTION_STATS_FAILED = "Getting collection stats failed";
+
+  /** Leads the error text of a failed {@code create-collection}. */
+  static final String CREATE_COLLECTION_FAILED = "Creating the collection failed";
 
   /** Default configset name used when none is specified */
   private static final String DEFAULT_CONFIGSET = "_default";
@@ -327,8 +338,8 @@ public class CollectionService {
    *
    * @param request the read request, whose URI the result echoes
    * @return the collection list as one {@code application/json} resource content
-   * @throws IllegalStateException with {@link #COLLECTIONS_RESOURCE_ERROR} if the collections
-   *     cannot be listed or serialized
+   * @throws io.modelcontextprotocol.spec.McpError an internal error with {@link
+   *     #COLLECTIONS_RESOURCE_ERROR} if the collections cannot be listed or serialized
    */
   @PreAuthorize("isAuthenticated()")
   @McpResource(
@@ -340,12 +351,14 @@ public class CollectionService {
     try {
       return McpResults.jsonResource(
           request.uri(), jsonMapper.writeValueAsString(listCollections()));
+    } catch (IllegalArgumentException | IllegalStateException _) {
+      // SolrCalls' translation of a failed listing; SolrCalls has already logged the cause.
+      throw ResourceErrors.internalError(COLLECTIONS_RESOURCE_ERROR);
     } catch (Exception e) {
-      // Deliberately no cause: MCP reports the root cause's message to the client,
-      // and Solr and SolrJ failure text can carry internal host names, URLs and
-      // paths. The log is the sole record of the cause.
+      // Fixed text only: Solr and SolrJ failure text can carry internal host names,
+      // URLs and paths. The log is the sole record of the cause.
       logger.error("Failed to list collections for the collections resource", e);
-      throw new IllegalStateException(COLLECTIONS_RESOURCE_ERROR);
+      throw ResourceErrors.internalError(COLLECTIONS_RESOURCE_ERROR);
     }
   }
 
@@ -373,15 +386,15 @@ public class CollectionService {
     String prefix = argument.value().toLowerCase(Locale.ROOT);
     try {
       List<String> matches =
-          listCollections().stream()
+          collections(Level.DEBUG).stream()
               .map(Collection::name)
               .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(prefix))
               .sorted()
               .toList();
       return McpResults.completion(matches, MAX_COMPLETION_RESULTS);
-    } catch (SolrServerException | IOException e) {
-      // Completion is a best-effort hint: offer no suggestions rather than fail the request.
-      logger.debug("Collection name completion unavailable", e);
+    } catch (IllegalArgumentException | IllegalStateException _) {
+      // SolrCalls' translations of a failed listing, logged at DEBUG: a completion runs on every
+      // keystroke, so it offers nothing rather than an error.
       return McpResults.completion(List.of(), MAX_COMPLETION_RESULTS);
     }
   }
@@ -471,8 +484,8 @@ public class CollectionService {
    *
    * @return the collections, one {@link Collection} per name; empty when Solr reports no
    *     collections)
-   * @throws SolrServerException if there are errors communicating with Solr
-   * @throws IOException if there are I/O errors during communication
+   * @throws IllegalStateException if Solr failed or could not be reached, as {@link SolrCalls}
+   *     reports it
    * @see CollectionAdminRequest.List
    */
   @PreAuthorize("isAuthenticated()")
@@ -480,9 +493,23 @@ public class CollectionService {
       name = "list-collections",
       annotations = @McpTool.McpAnnotations(readOnlyHint = true),
       description = "List solr collections")
-  public List<Collection> listCollections() throws SolrServerException, IOException {
-    CollectionAdminRequest.List request = new CollectionAdminRequest.List();
-    CollectionAdminResponse response = request.process(solrClient);
+  public List<Collection> listCollections() {
+    return collections(Level.WARN);
+  }
+
+  /**
+   * Reads every collection name from Solr.
+   *
+   * @param logLevel the level a failure is logged at
+   * @return the collections, one {@link Collection} per name
+   */
+  private List<Collection> collections(Level logLevel) {
+    CollectionAdminResponse response =
+        SolrCalls.call(
+            LIST_COLLECTIONS_FAILED,
+            SolrCalls.ADMIN_API_NOT_FOUND,
+            logLevel,
+            () -> new CollectionAdminRequest.List().process(solrClient));
 
     @SuppressWarnings("unchecked")
     List<String> collections = (List<String>) response.getResponse().get(COLLECTIONS_KEY);
@@ -515,8 +542,9 @@ public class CollectionService {
    * <p><strong>Validation:</strong>
    *
    * <p>Collection existence is not checked with a separate pre-flight call: the Luke request below
-   * already 404s for an unknown collection, and that response is translated into an {@code
-   * IllegalArgumentException} with a descriptive error message.
+   * already 404s for an unknown collection, and {@link SolrCalls} translates that response into an
+   * {@code IllegalArgumentException} that names the collection and the {@code list-collections}
+   * tool.
    *
    * <p><strong>MCP Tool Usage:</strong>
    *
@@ -526,9 +554,9 @@ public class CollectionService {
    * @param collection the name of the collection to analyze (supports both collection and shard
    *     names)
    * @return comprehensive metrics object containing all collected statistics
-   * @throws IllegalArgumentException if the specified collection does not exist
-   * @throws SolrServerException if there are errors communicating with Solr
-   * @throws IOException if there are I/O errors during communication
+   * @throws IllegalArgumentException if the specified collection does not exist, or Solr refused
+   *     the request
+   * @throws IllegalStateException if Solr failed or could not be reached
    * @see CollectionMetrics
    * @see LukeRequest
    * @see #extractCollectionName(String)
@@ -546,29 +574,25 @@ public class CollectionService {
           this is expected and not an error.""",
       generateOutputSchema = true)
   public CollectionMetrics getCollectionStats(
-      @McpToolParam(description = "Solr collection to get stats/metrics for") String collection)
-      throws SolrServerException, IOException {
+      @McpToolParam(description = "Solr collection to get stats/metrics for") String collection) {
     // Extract actual collection name from shard name if needed
     String actualCollection = extractCollectionName(collection);
+    String notFound = SolrCalls.collectionNotFound(actualCollection);
 
     // Index statistics using Luke; an unknown collection 404s here
-    LukeResponse lukeResponse;
-    try {
-      lukeResponse = new IndexOnlyLukeRequest().process(solrClient, actualCollection);
-    } catch (SolrException e) {
-      if (e.code() == SolrException.ErrorCode.NOT_FOUND.code) {
-        throw new IllegalArgumentException(
-            COLLECTION_NOT_FOUND_ERROR
-                + actualCollection
-                + ". Hint: call list-collections to see available collections.",
-            e);
-      }
-      throw e;
-    }
+    LukeResponse lukeResponse =
+        SolrCalls.call(
+            COLLECTION_STATS_FAILED,
+            notFound,
+            () -> new IndexOnlyLukeRequest().process(solrClient, actualCollection));
 
     // Query performance metrics
     QueryResponse statsResponse =
-        solrClient.query(actualCollection, new SolrQuery(ALL_DOCUMENTS_QUERY).setRows(0));
+        SolrCalls.call(
+            COLLECTION_STATS_FAILED,
+            notFound,
+            () ->
+                solrClient.query(actualCollection, new SolrQuery(ALL_DOCUMENTS_QUERY).setRows(0)));
 
     // One /admin/metrics call feeds both the cache and handler stats
     NamedList<Object> coreMetrics = fetchMetrics(actualCollection);
@@ -1001,9 +1025,10 @@ public class CollectionService {
    * @param numShards number of shards (optional, defaults to 1)
    * @param replicationFactor replication factor (optional, defaults to 1)
    * @return the settings the collection was created with, including applied defaults
-   * @throws IllegalArgumentException if the collection name is blank
-   * @throws SolrServerException if Solr returns an error
-   * @throws IOException if there are I/O errors during communication
+   * @throws IllegalArgumentException if the collection name is blank, or Solr refused the request,
+   *     for example for a configset that does not exist; the message carries Solr's reason
+   * @throws IllegalStateException if Solr failed or could not be reached
+   * @see SolrCalls
    */
   @PreAuthorize("isAuthenticated()")
   @McpTool(
@@ -1028,8 +1053,7 @@ public class CollectionService {
       @McpToolParam(description = "Number of shards. Defaults to 1.", required = false)
           @Nullable Integer numShards,
       @McpToolParam(description = "Replication factor. Defaults to 1.", required = false)
-          @Nullable Integer replicationFactor)
-      throws SolrServerException, IOException {
+          @Nullable Integer replicationFactor) {
 
     if (name.isBlank()) {
       throw new IllegalArgumentException(BLANK_COLLECTION_NAME_ERROR);
@@ -1049,7 +1073,8 @@ public class CollectionService {
       request =
           CollectionAdminRequest.createCollection(name, configSet, effectiveShards, effectiveRf);
     }
-    request.process(solrClient);
+    SolrCalls.call(
+        CREATE_COLLECTION_FAILED, SolrCalls.ADMIN_API_NOT_FOUND, () -> request.process(solrClient));
 
     return new CollectionCreationResult(name, effectiveConfigSet, effectiveShards, effectiveRf);
   }

@@ -23,12 +23,10 @@ import io.modelcontextprotocol.spec.McpSchema.GetPromptResult;
 import io.modelcontextprotocol.spec.McpSchema.ReadResourceRequest;
 import io.modelcontextprotocol.spec.McpSchema.ReadResourceResult;
 import io.modelcontextprotocol.spec.McpSchema.Role;
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import org.apache.solr.client.solrj.SolrClient;
-import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.request.LukeRequest;
 import org.apache.solr.client.solrj.request.schema.AnalyzerDefinition;
 import org.apache.solr.client.solrj.request.schema.FieldTypeDefinition;
@@ -37,6 +35,8 @@ import org.apache.solr.client.solrj.response.LukeResponse;
 import org.apache.solr.common.luke.FieldFlag;
 import org.apache.solr.mcp.server.util.McpResults;
 import org.apache.solr.mcp.server.util.PromptNames;
+import org.apache.solr.mcp.server.util.ResourceErrors;
+import org.apache.solr.mcp.server.util.SolrCalls;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -124,20 +124,42 @@ public class SchemaService {
 
   private static final Logger logger = LoggerFactory.getLogger(SchemaService.class);
 
-  static final String SCHEMA_RESOURCE_ERROR =
+  /**
+   * The fixed error text of {@code solr://{collection}/schema} for any failure but a missing
+   * collection.
+   */
+  public static final String SCHEMA_RESOURCE_ERROR =
       """
       Failed to retrieve the schema. Hint: call list-collections to check \
       the collection name; if it persists, ask the operator to check the server logs.""";
 
-  static final String FIELDS_RESOURCE_ERROR =
+  /**
+   * The fixed error text of {@code solr://{collection}/fields} for any failure but a missing
+   * collection.
+   */
+  public static final String FIELDS_RESOURCE_ERROR =
       """
       Failed to list the fields. Hint: call list-collections to check \
       the collection name; if it persists, ask the operator to check the server logs.""";
+
+  /** Leads the error text of a failed {@code get-schema}. */
+  static final String GET_SCHEMA_FAILED = "Getting the schema failed";
+
+  /** Leads the error text of a failed {@code list-fields}. */
+  static final String LIST_FIELDS_FAILED = "Listing fields failed";
+
+  /** Leads the error text of a failed {@code add-fields}. */
+  static final String ADD_FIELDS_FAILED = "Adding fields failed";
+
+  /** Leads the error text of a failed {@code add-field-types}. */
+  static final String ADD_FIELD_TYPES_FAILED = "Adding field types failed";
 
   /** SolrJ client for communicating with Solr server */
   private final SolrClient solrClient;
 
   private final JsonMapper jsonMapper;
+
+  private final ResourceErrors resourceErrors;
 
   /**
    * Constructs a new SchemaService with the required dependencies.
@@ -148,11 +170,14 @@ public class SchemaService {
    *
    * @param solrClient the SolrJ client instance for communicating with Solr
    * @param jsonMapper the Jackson JsonMapper for JSON serialization
+   * @param resourceErrors the resource errors of the MCP revision the server speaks
    * @see SolrClient
    */
-  public SchemaService(SolrClient solrClient, JsonMapper jsonMapper) {
+  public SchemaService(
+      SolrClient solrClient, JsonMapper jsonMapper, ResourceErrors resourceErrors) {
     this.solrClient = solrClient;
     this.jsonMapper = jsonMapper;
+    this.resourceErrors = resourceErrors;
   }
 
   /**
@@ -165,7 +190,8 @@ public class SchemaService {
    * @param request the read request, whose URI the result echoes
    * @param collection the name of the collection to retrieve schema for
    * @return the schema as one {@code application/json} resource content
-   * @throws IllegalStateException with {@link #SCHEMA_RESOURCE_ERROR} if the schema cannot be
+   * @throws io.modelcontextprotocol.spec.McpError the not-found error when the collection does not
+   *     exist, or an internal error with {@link #SCHEMA_RESOURCE_ERROR} if the schema cannot be
    *     retrieved or serialized
    */
   @PreAuthorize("isAuthenticated()")
@@ -179,12 +205,16 @@ public class SchemaService {
     try {
       return McpResults.jsonResource(
           request.uri(), jsonMapper.writeValueAsString(getSchema(collection)));
+    } catch (SolrCalls.NotFoundException notFound) {
+      throw resourceErrors.notFound(request.uri(), notFound.getMessage());
+    } catch (IllegalArgumentException | IllegalStateException _) {
+      // SolrCalls' translation of a failed request; SolrCalls has already logged the cause.
+      throw ResourceErrors.internalError(SCHEMA_RESOURCE_ERROR);
     } catch (Exception e) {
-      // Deliberately no cause: MCP reports the root cause's message to the client,
-      // and Solr and SolrJ failure text can carry internal host names, URLs and
-      // paths. The log is the sole record of the cause.
+      // Fixed text only: Solr and SolrJ failure text can carry internal host names,
+      // URLs and paths. The log is the sole record of the cause.
       logger.error("Failed to get schema for collection: {}", collection, e);
-      throw new IllegalStateException(SCHEMA_RESOURCE_ERROR);
+      throw ResourceErrors.internalError(SCHEMA_RESOURCE_ERROR);
     }
   }
 
@@ -232,9 +262,10 @@ public class SchemaService {
    *
    * <p><strong>Error Handling:</strong>
    *
-   * <p>If the collection does not exist or schema retrieval fails, the method will throw an
-   * exception with details about the failure reason. Common issues include collection name typos,
-   * permission problems, or Solr connectivity issues.
+   * <p>If the collection does not exist or schema retrieval fails, the method throws an exception
+   * whose message {@link SolrCalls} writes: a hint to call {@code list-collections} for an unknown
+   * collection, Solr's reason for a refused request, or a fixed text when Solr denied access or
+   * could not be reached.
    *
    * <p><strong>Performance Considerations:</strong>
    *
@@ -244,9 +275,8 @@ public class SchemaService {
    *
    * @param collection the name of the Solr collection to retrieve schema information for
    * @return the schema, with the properties the contract names
-   * @throws SolrServerException if the Solr server returns an error; a missing collection surfaces
-   *     as an unchecked {@code SolrException} (404)
-   * @throws IOException if communication with Solr fails
+   * @throws IllegalArgumentException if the collection does not exist or Solr refused the request
+   * @throws IllegalStateException if Solr failed or could not be reached
    * @see CollectionSchema
    * @see SchemaRequest
    */
@@ -264,9 +294,13 @@ public class SchemaService {
           It does not say which fields hold data or which dynamic fields are in use; to \
           choose fields for search, call list-fields instead.""",
       generateOutputSchema = true)
-  public CollectionSchema getSchema(String collection) throws SolrServerException, IOException {
+  public CollectionSchema getSchema(String collection) {
     return CollectionSchema.fromSolr(
-        new SchemaRequest().process(solrClient, collection).getSchemaRepresentation());
+        SolrCalls.call(
+                GET_SCHEMA_FAILED,
+                SolrCalls.collectionNotFound(collection),
+                () -> new SchemaRequest().process(solrClient, collection))
+            .getSchemaRepresentation());
   }
 
   /**
@@ -276,7 +310,8 @@ public class SchemaService {
    * @param request the read request, whose URI the result echoes
    * @param collection the collection to list fields for
    * @return the field listing as one {@code application/json} resource content
-   * @throws IllegalStateException with {@link #FIELDS_RESOURCE_ERROR} if the fields cannot be
+   * @throws io.modelcontextprotocol.spec.McpError the not-found error when the collection does not
+   *     exist, or an internal error with {@link #FIELDS_RESOURCE_ERROR} if the fields cannot be
    *     listed or serialized
    */
   @PreAuthorize("isAuthenticated()")
@@ -290,11 +325,15 @@ public class SchemaService {
     try {
       return McpResults.jsonResource(
           request.uri(), jsonMapper.writeValueAsString(listFields(collection)));
+    } catch (SolrCalls.NotFoundException notFound) {
+      throw resourceErrors.notFound(request.uri(), notFound.getMessage());
+    } catch (IllegalArgumentException | IllegalStateException _) {
+      // SolrCalls' translation of a failed request; SolrCalls has already logged the cause.
+      throw ResourceErrors.internalError(FIELDS_RESOURCE_ERROR);
     } catch (Exception e) {
-      // No cause, for the same reason as getSchemaResource: Solr failure text can
-      // carry internal host names and URLs.
+      // Fixed text only, for the same reason as getSchemaResource.
       logger.error("Failed to list fields for collection: {}", collection, e);
-      throw new IllegalStateException(FIELDS_RESOURCE_ERROR);
+      throw ResourceErrors.internalError(FIELDS_RESOURCE_ERROR);
     }
   }
 
@@ -316,10 +355,10 @@ public class SchemaService {
    *
    * @param collection the collection to list fields for
    * @return the fields Luke reports, ordered by name, with their flags decoded
-   * @throws SolrServerException if the request cannot be sent or its response read; an error Solr
-   *     returns, an unknown collection's 404 included, surfaces as an unchecked {@code
-   *     SolrException}
-   * @throws IOException if communication with Solr fails
+   * @throws IllegalArgumentException if the collection name is blank, the collection does not
+   *     exist, or Solr refused the request
+   * @throws IllegalStateException if Solr failed or could not be reached
+   * @see SolrCalls
    */
   @PreAuthorize("isAuthenticated()")
   @McpTool(
@@ -338,14 +377,18 @@ public class SchemaService {
           their docs is 0: that means not counted, not empty. Before Solr 9.11 and 10.1, a collection with more than one shard lists the \
           fields and counts of one shard only.""")
   public List<IndexedField> listFields(
-      @McpToolParam(description = "Solr collection name") String collection)
-      throws SolrServerException, IOException {
+      @McpToolParam(description = "Solr collection name") String collection) {
     requireCollection(collection);
 
     LukeRequest lukeRequest = new LukeRequest();
     lukeRequest.setNumTerms(0);
     lukeRequest.setIncludeIndexFieldFlags(false);
-    return IndexedField.fromLuke(lukeRequest.process(solrClient, collection).getFieldInfo());
+    return IndexedField.fromLuke(
+        SolrCalls.call(
+                LIST_FIELDS_FAILED,
+                SolrCalls.collectionNotFound(collection),
+                () -> lukeRequest.process(solrClient, collection))
+            .getFieldInfo());
   }
 
   /**
@@ -354,8 +397,10 @@ public class SchemaService {
    * @param collection target Solr collection name
    * @param fields the fields to add, in the shape {@link #getSchema(String)} reports
    * @return summary listing the collection and the names of the fields added
-   * @throws SolrServerException if there are errors communicating with Solr
-   * @throws IOException if there are I/O errors during communication
+   * @throws IllegalArgumentException if an argument is blank or empty, the collection does not
+   *     exist, or Solr refused the batch; the message carries Solr's reason
+   * @throws IllegalStateException if Solr failed or could not be reached
+   * @see SolrCalls
    */
   @PreAuthorize("isAuthenticated()")
   @McpTool(
@@ -378,8 +423,7 @@ public class SchemaService {
   public SchemaUpdateResult addFields(
       @McpToolParam(description = "Solr collection name") String collection,
       @McpToolParam(description = "The fields to add, in the shape get-schema reports")
-          List<CollectionSchema.Field> fields)
-      throws SolrServerException, IOException {
+          List<CollectionSchema.Field> fields) {
     requireCollection(collection);
     requireNonEmpty(fields, "fields");
 
@@ -390,7 +434,10 @@ public class SchemaService {
       updates.add(new SchemaRequest.AddField(field.toSolr()));
     }
 
-    new SchemaRequest.MultiUpdate(updates).process(solrClient, collection);
+    SolrCalls.call(
+        ADD_FIELDS_FAILED,
+        SolrCalls.collectionNotFound(collection),
+        () -> new SchemaRequest.MultiUpdate(updates).process(solrClient, collection));
     return new SchemaUpdateResult(collection, names);
   }
 
@@ -400,8 +447,10 @@ public class SchemaService {
    * @param collection target Solr collection name
    * @param fieldTypes the field types to add, in the shape {@link #getSchema(String)} reports
    * @return summary listing the collection and the names of the field types added
-   * @throws SolrServerException if there are errors communicating with Solr
-   * @throws IOException if there are I/O errors during communication
+   * @throws IllegalArgumentException if an argument is blank or empty, the collection does not
+   *     exist, or Solr refused the batch; the message carries Solr's reason
+   * @throws IllegalStateException if Solr failed or could not be reached
+   * @see SolrCalls
    */
   @PreAuthorize("isAuthenticated()")
   @McpTool(
@@ -431,8 +480,7 @@ public class SchemaService {
   public SchemaUpdateResult addFieldTypes(
       @McpToolParam(description = "Solr collection name") String collection,
       @McpToolParam(description = "The field types to add, in the shape get-schema reports")
-          List<CollectionSchema.FieldType> fieldTypes)
-      throws SolrServerException, IOException {
+          List<CollectionSchema.FieldType> fieldTypes) {
     requireCollection(collection);
     requireNonEmpty(fieldTypes, "fieldTypes");
 
@@ -443,7 +491,10 @@ public class SchemaService {
       updates.add(new SchemaRequest.AddFieldType(toFieldTypeDefinition(fieldType)));
     }
 
-    new SchemaRequest.MultiUpdate(updates).process(solrClient, collection);
+    SolrCalls.call(
+        ADD_FIELD_TYPES_FAILED,
+        SolrCalls.collectionNotFound(collection),
+        () -> new SchemaRequest.MultiUpdate(updates).process(solrClient, collection));
     return new SchemaUpdateResult(collection, names);
   }
 

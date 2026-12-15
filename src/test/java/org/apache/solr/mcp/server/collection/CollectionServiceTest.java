@@ -25,15 +25,19 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.*;
 
+import io.modelcontextprotocol.spec.McpError;
 import io.modelcontextprotocol.spec.McpSchema.CompleteRequest;
 import io.modelcontextprotocol.spec.McpSchema.CompleteResult;
+import io.modelcontextprotocol.spec.McpSchema.ErrorCodes;
 import io.modelcontextprotocol.spec.McpSchema.ReadResourceRequest;
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.IntStream;
+import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.SolrServerException;
@@ -53,6 +57,7 @@ import org.apache.solr.mcp.server.collection.CollectionMetrics.HandlerInfo;
 import org.apache.solr.mcp.server.collection.CollectionMetrics.HandlerStats;
 import org.apache.solr.mcp.server.collection.CollectionMetrics.IndexStats;
 import org.apache.solr.mcp.server.collection.CollectionMetrics.QueryStats;
+import org.apache.solr.mcp.server.util.SolrCalls;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -99,14 +104,20 @@ class CollectionServiceTest {
   }
 
   @Test
-  void listCollections_WhenExceptionOccurs_ShouldPropagate() throws Exception {
+  void listCollections_WhenExceptionOccurs_ShouldReportSolrUnreachable() throws Exception {
     // Given - mock throws exception
-    when(solrClient.request(any(), any())).thenThrow(new SolrServerException("Connection error"));
+    when(solrClient.request(any(), any()))
+        .thenThrow(new SolrServerException("Connection error to http://solr:8983/solr"));
 
-    // When / Then - exception propagates to caller
-    SolrServerException exception =
-        assertThrows(SolrServerException.class, () -> collectionService.listCollections());
-    assertTrue(exception.getMessage().contains("Connection error"));
+    // When / Then - translated, without SolrJ's text or a cause
+    IllegalStateException exception =
+        assertThrows(IllegalStateException.class, () -> collectionService.listCollections());
+    assertTrue(
+        exception.getMessage().startsWith(CollectionService.LIST_COLLECTIONS_FAILED),
+        exception::getMessage);
+    assertTrue(exception.getMessage().contains("could not be reached"), exception::getMessage);
+    assertFalse(exception.getMessage().contains("http://"), exception::getMessage);
+    assertNull(exception.getCause());
   }
 
   // Collection name extraction tests
@@ -418,7 +429,9 @@ class CollectionServiceTest {
   // Collection stats tests
   @Test
   void getCollectionStats_NotFound() throws Exception {
-    SolrException notFound = new SolrException(SolrException.ErrorCode.NOT_FOUND, "not found");
+    RemoteSolrException notFound =
+        new RemoteSolrException(
+            "http://solr:8983/solr/non_existent", 404, "Expected mime type ...", null);
     when(solrClient.request(any(LukeRequest.class), eq("non_existent"))).thenThrow(notFound);
 
     IllegalArgumentException exception =
@@ -426,21 +439,30 @@ class CollectionServiceTest {
             IllegalArgumentException.class,
             () -> collectionService.getCollectionStats("non_existent"));
 
-    assertTrue(exception.getMessage().contains("Collection not found: non_existent"));
-    assertSame(notFound, exception.getCause());
+    assertEquals(
+        CollectionService.COLLECTION_STATS_FAILED
+            + ": "
+            + SolrCalls.collectionNotFound("non_existent"),
+        exception.getMessage());
+    assertNull(exception.getCause(), "Spring AI would append the cause's URL-bearing message");
     verify(solrClient, never()).request(any(CollectionAdminRequest.List.class), any());
   }
 
   @Test
-  void getCollectionStats_OtherSolrException_Propagates() throws Exception {
-    SolrException serverError = new SolrException(SolrException.ErrorCode.SERVER_ERROR, "boom");
+  void getCollectionStats_OtherSolrException_CarriesSolrsReason() throws Exception {
+    RemoteSolrException serverError =
+        new RemoteSolrException(
+            "http://solr:8983/solr/test_collection", 500, Map.of("msg", "boom"));
     when(solrClient.request(any(LukeRequest.class), eq("test_collection"))).thenThrow(serverError);
 
-    SolrException exception =
+    IllegalStateException exception =
         assertThrows(
-            SolrException.class, () -> collectionService.getCollectionStats("test_collection"));
+            IllegalStateException.class,
+            () -> collectionService.getCollectionStats("test_collection"));
 
-    assertSame(serverError, exception);
+    assertTrue(exception.getMessage().contains("boom"), exception::getMessage);
+    assertFalse(exception.getMessage().contains("http://"), exception::getMessage);
+    assertNull(exception.getCause());
   }
 
   @Test
@@ -777,17 +799,17 @@ class CollectionServiceTest {
   }
 
   @Test
-  void listCollections_SolrServerException_Propagates() throws Exception {
+  void listCollections_SolrServerException_IsTranslated() throws Exception {
     when(solrClient.request(any(), any())).thenThrow(new SolrServerException("Connection error"));
 
-    assertThrows(SolrServerException.class, () -> collectionService.listCollections());
+    assertThrows(IllegalStateException.class, () -> collectionService.listCollections());
   }
 
   @Test
-  void listCollections_IOException_Propagates() throws Exception {
+  void listCollections_IOException_IsTranslated() throws Exception {
     when(solrClient.request(any(), any())).thenThrow(new IOException("IO error"));
 
-    assertThrows(IOException.class, () -> collectionService.listCollections());
+    assertThrows(IllegalStateException.class, () -> collectionService.listCollections());
   }
 
   @Test
@@ -812,11 +834,11 @@ class CollectionServiceTest {
 
     ReadResourceRequest request = new ReadResourceRequest(COLLECTIONS_URI);
 
-    IllegalStateException e =
-        assertThrows(
-            IllegalStateException.class, () -> collectionService.getCollectionsResource(request));
+    McpError e =
+        assertThrows(McpError.class, () -> collectionService.getCollectionsResource(request));
 
-    assertEquals(CollectionService.COLLECTIONS_RESOURCE_ERROR, e.getMessage());
+    assertEquals(ErrorCodes.INTERNAL_ERROR, e.getJsonRpcError().code());
+    assertEquals(CollectionService.COLLECTIONS_RESOURCE_ERROR, e.getJsonRpcError().message());
     assertNull(e.getCause());
   }
 
@@ -956,13 +978,21 @@ class CollectionServiceTest {
   }
 
   @Test
-  void createCollection_RejectedBySolr_Propagates() throws Exception {
+  void createCollection_RejectedBySolr_CarriesSolrsReason() throws Exception {
     when(solrClient.request(any(), isNull()))
         .thenThrow(
-            new SolrException(SolrException.ErrorCode.BAD_REQUEST, "collection already exists"));
+            new RemoteSolrException(
+                "http://solr:8983/solr/admin/collections",
+                400,
+                Map.of("msg", "collection already exists: books", "code", 400)));
 
-    assertThrows(
-        SolrException.class, () -> collectionService.createCollection("books", null, null, null));
+    IllegalArgumentException exception =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> collectionService.createCollection("books", null, null, null));
+    assertTrue(
+        exception.getMessage().endsWith("collection already exists: books"), exception::getMessage);
+    assertFalse(exception.getMessage().contains("http://"), exception::getMessage);
   }
 
   // createCollection tests
@@ -1064,12 +1094,16 @@ class CollectionServiceTest {
   }
 
   @Test
-  void createCollection_solrException_propagates() throws Exception {
+  void createCollection_solrServerException_isTranslated() throws Exception {
     when(solrClient.request(any(), isNull())).thenThrow(new SolrServerException("Solr error"));
 
-    assertThrows(
-        SolrServerException.class,
-        () -> collectionService.createCollection("fail_core", null, null, null));
+    IllegalStateException exception =
+        assertThrows(
+            IllegalStateException.class,
+            () -> collectionService.createCollection("fail_core", null, null, null));
+    assertTrue(
+        exception.getMessage().startsWith(CollectionService.CREATE_COLLECTION_FAILED),
+        exception::getMessage);
   }
 
   @Test
@@ -1117,14 +1151,11 @@ class CollectionServiceTest {
   // completeCollection tests
   @Test
   void completeCollection_WithMatchingPrefix_ReturnsMatches() throws Exception {
-    CollectionService spyService = spy(collectionService);
-    doReturn(named(Arrays.asList("products", "prod-logs", "users")))
-        .when(spyService)
-        .listCollections();
+    stubCollections(Arrays.asList("products", "prod-logs", "users"));
 
     List<String> result =
         completionValues(
-            spyService.completeCollection(
+            collectionService.completeCollection(
                 new CompleteRequest.CompleteArgument("collection", "prod")));
 
     assertEquals(List.of("prod-logs", "products"), result);
@@ -1132,12 +1163,12 @@ class CollectionServiceTest {
 
   @Test
   void completeCollection_WithEmptyPrefix_ReturnsAllSorted() throws Exception {
-    CollectionService spyService = spy(collectionService);
-    doReturn(named(Arrays.asList("zeta", "alpha", "mu"))).when(spyService).listCollections();
+    stubCollections(Arrays.asList("zeta", "alpha", "mu"));
 
     List<String> result =
         completionValues(
-            spyService.completeCollection(new CompleteRequest.CompleteArgument("collection", "")));
+            collectionService.completeCollection(
+                new CompleteRequest.CompleteArgument("collection", "")));
 
     assertEquals(List.of("alpha", "mu", "zeta"), result);
   }
@@ -1155,14 +1186,11 @@ class CollectionServiceTest {
 
   @Test
   void completeCollection_IsCaseInsensitive() throws Exception {
-    CollectionService spyService = spy(collectionService);
-    doReturn(named(Arrays.asList("Products", "PROD_LOGS", "users")))
-        .when(spyService)
-        .listCollections();
+    stubCollections(Arrays.asList("Products", "PROD_LOGS", "users"));
 
     List<String> result =
         completionValues(
-            spyService.completeCollection(
+            collectionService.completeCollection(
                 new CompleteRequest.CompleteArgument("collection", "prod")));
 
     assertEquals(List.of("PROD_LOGS", "Products"), result);
@@ -1170,43 +1198,42 @@ class CollectionServiceTest {
 
   @Test
   void completeCollection_WithNoMatches_ReturnsEmpty() throws Exception {
-    CollectionService spyService = spy(collectionService);
-    doReturn(named(Arrays.asList("alpha", "beta"))).when(spyService).listCollections();
+    stubCollections(Arrays.asList("alpha", "beta"));
 
     List<String> result =
         completionValues(
-            spyService.completeCollection(
+            collectionService.completeCollection(
                 new CompleteRequest.CompleteArgument("collection", "zzz")));
 
     assertTrue(result.isEmpty());
   }
 
   @Test
-  void completeCollection_WithWrongArgumentName_ReturnsEmpty() throws Exception {
-    CollectionService spyService = spy(collectionService);
+  void completeCollection_WithWrongArgumentName_ReturnsEmpty() {
     // Should not even attempt to list collections when the argument name does not
     // match the template variable.
     List<String> result =
         completionValues(
-            spyService.completeCollection(new CompleteRequest.CompleteArgument("field", "prod")));
+            collectionService.completeCollection(
+                new CompleteRequest.CompleteArgument("field", "prod")));
 
     assertTrue(result.isEmpty());
-    verify(spyService, never()).listCollections();
+    verifyNoInteractions(solrClient);
   }
 
   @ParameterizedTest(name = "{0} matches")
   @ValueSource(ints = {0, 99, 100, 150})
   void completeCollection_ReportsTotalAndWhetherMoreMatched(int matching) throws Exception {
-    CollectionService spyService = spy(collectionService);
     List<String> collections = new ArrayList<>();
     IntStream.range(0, matching)
         .mapToObj(index -> String.format("c%04d", index))
         .forEach(collections::add);
     collections.add("other");
-    doReturn(named(collections)).when(spyService).listCollections();
+    stubCollections(collections);
 
     CompleteResult result =
-        spyService.completeCollection(new CompleteRequest.CompleteArgument("collection", "c"));
+        collectionService.completeCollection(
+            new CompleteRequest.CompleteArgument("collection", "c"));
 
     int max = CollectionService.MAX_COMPLETION_RESULTS;
     assertEquals(Math.min(matching, max), result.completion().values().size());
@@ -1216,16 +1243,16 @@ class CollectionServiceTest {
 
   @Test
   void completeCollection_CapsResultsAtMax() throws Exception {
-    CollectionService spyService = spy(collectionService);
     List<String> many =
         IntStream.range(0, CollectionService.MAX_COMPLETION_RESULTS + 25)
             .mapToObj(i -> String.format("c%04d", i))
             .toList();
-    doReturn(named(many)).when(spyService).listCollections();
+    stubCollections(many);
 
     List<String> result =
         completionValues(
-            spyService.completeCollection(new CompleteRequest.CompleteArgument("collection", "c")));
+            collectionService.completeCollection(
+                new CompleteRequest.CompleteArgument("collection", "c")));
 
     assertEquals(CollectionService.MAX_COMPLETION_RESULTS, result.size());
     assertEquals("c0000", result.get(0));
@@ -1243,8 +1270,14 @@ class CollectionServiceTest {
     assertTrue(result.isEmpty());
   }
 
-  /** Collections with these names, as {@code listCollections} returns them. */
-  private static List<Collection> named(List<String> names) {
-    return names.stream().map(Collection::new).toList();
+  /**
+   * Answers the Collections API {@code LIST} request with these names. The completions read the
+   * collections through the same Solr call as {@code list-collections}, with failures logged at
+   * DEBUG, so they are stubbed at the client rather than on the tool method.
+   */
+  private void stubCollections(List<String> names) throws Exception {
+    NamedList<Object> response = new NamedList<>();
+    response.add("collections", names);
+    when(solrClient.request(any(CollectionAdminRequest.List.class), any())).thenReturn(response);
   }
 }
