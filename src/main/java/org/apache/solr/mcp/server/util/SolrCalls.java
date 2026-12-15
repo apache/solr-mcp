@@ -57,7 +57,7 @@ import org.slf4j.event.Level;
  *   <tr><td>other {@link SolrException} 4xx</td><td>Solr's reason, or {@link #STATUS_ERROR}
  *       when there is none to pass on; then the caller's hint</td>
  *       <td>{@link IllegalArgumentException}</td></tr>
- *   <tr><td>other {@link SolrException}</td><td>Solr's reason, or {@link #STATUS_ERROR}; then
+ *   <tr><td>other {@link SolrException}</td><td>{@link #STATUS_ERROR}, never Solr's reason; then
  *       {@link #SERVER_ERROR_HINT}</td><td>{@link IllegalStateException}</td></tr>
  *   <tr><td>{@link SolrServerException} or {@link IOException} caused by a timeout</td>
  *       <td>{@link #TIMED_OUT}</td><td>{@link IllegalStateException}</td></tr>
@@ -65,10 +65,15 @@ import org.slf4j.event.Level;
  *       <td>{@link #UNREACHABLE}</td><td>{@link IllegalStateException}</td></tr>
  * </table>
  *
- * <p>Solr's reason is passed on only when SolrJ built the exception from the {@code error} object
- * of Solr's JSON response (see {@link #reason}). Every other message SolrJ writes, such as {@code
- * "Expected mime type ... but got text/html. "} followed by the body of an HTML error page, which
- * can name the request path, gets the fixed text for its status instead.
+ * <p>Solr's reason is passed on only for a refused request (a 4xx), where the client needs it to
+ * correct its next call. A server-side failure's reason describes Solr's internals, such as the
+ * node names, ZooKeeper hosts and paths involved, which the client cannot act on, so it stays in
+ * the server log.
+ *
+ * <p>Even for a 4xx, the reason is passed on only when SolrJ built the exception from the {@code
+ * error} object of Solr's JSON response (see {@link #reason}). Every other message SolrJ writes,
+ * such as {@code "Expected mime type ... but got text/html. "} followed by the body of an HTML
+ * error page, which can name the request path, gets the fixed text for its status instead.
  *
  * <p>The two exception types are the standard ones (Effective Java, 3rd ed., Item 72): {@code
  * IllegalArgumentException} when Solr refused the request because of something in it, so the client
@@ -93,11 +98,23 @@ public final class SolrCalls {
    */
   private static final String REMOTE_HOST_SEPARATOR = ": ";
 
-  /** Any URL left in Solr's reason, such as a node another node failed to reach. */
-  private static final Pattern URL = Pattern.compile("https?://\\S+");
+  /**
+   * Any URL left in Solr's reason, such as a node another node failed to reach. The scheme is
+   * matched in any case, since {@code HTTP://} is as valid as {@code http://}.
+   */
+  private static final Pattern URL = Pattern.compile("https?://\\S+", Pattern.CASE_INSENSITIVE);
 
   /** Takes the place of a URL removed from Solr's reason. */
   private static final String URL_REPLACEMENT = "<url>";
+
+  /**
+   * A SolrCloud node name, {@code host:port_context} such as {@code 10.0.0.5:8983_solr}, which Solr
+   * writes without a scheme in cluster state and in messages about replicas.
+   */
+  private static final Pattern NODE_NAME = Pattern.compile("[\\w.-]+:\\d{1,5}_[\\w.%-]*");
+
+  /** Takes the place of a node name removed from Solr's reason. */
+  private static final String NODE_NAME_REPLACEMENT = "<node>";
 
   /** Where Solr's {@code error} object names the class of the exception it reports. */
   private static final List<String> ERROR_CLASS_PATH = List.of("errorClass");
@@ -310,13 +327,15 @@ public final class SolrCalls {
         || statusCode == SolrException.ErrorCode.FORBIDDEN.code) {
       return new IllegalStateException(lead + ACCESS_DENIED);
     }
-    final String reason = reason(solrFailure);
-    final String reasonText =
-        reason.isEmpty() ? statusError(statusCode) : SOLR_REASON_LEAD + reason;
     if (statusCode >= FIRST_CLIENT_ERROR && statusCode <= LAST_CLIENT_ERROR) {
+      final String reason = reason(solrFailure);
+      final String reasonText =
+          reason.isEmpty() ? statusError(statusCode) : SOLR_REASON_LEAD + reason;
       return new IllegalArgumentException(lead + reasonText + hint.hintFor(statusCode, reason));
     }
-    return new IllegalStateException(lead + reasonText + SERVER_ERROR_HINT);
+    // A server-side failure's reason is Solr's internals: node names, ZooKeeper hosts, paths. The
+    // client cannot act on it, so it gets the fixed text and the server log keeps the reason.
+    return new IllegalStateException(lead + statusError(statusCode) + SERVER_ERROR_HINT);
   }
 
   /**
@@ -336,7 +355,7 @@ public final class SolrCalls {
    *
    * <p>A node that forwarded the request to another can quote that node's {@code
    * RemoteSolrException} text in its reason, so every {@code Error from server at <host>: } in the
-   * reason is removed as well, and any other URL is replaced.
+   * reason is removed as well, and any other URL and any SolrCloud node name is replaced.
    *
    * @param failure the Solr failure
    * @return Solr's reason, stripped; empty when there is none to pass on
@@ -349,9 +368,9 @@ public final class SolrCalls {
     if (remoteError == null) {
       return "";
     }
-    return URL.matcher(withoutRemoteHosts(solrMessage(remoteError)))
-        .replaceAll(URL_REPLACEMENT)
-        .strip();
+    final String withoutUrls =
+        URL.matcher(withoutRemoteHosts(solrMessage(remoteError))).replaceAll(URL_REPLACEMENT);
+    return NODE_NAME.matcher(withoutUrls).replaceAll(NODE_NAME_REPLACEMENT).strip();
   }
 
   /**

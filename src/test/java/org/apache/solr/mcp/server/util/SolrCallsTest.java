@@ -352,29 +352,79 @@ class SolrCallsTest {
   }
 
   @Test
-  void aServerErrorDropsANestedNodesHostAndAsksForTheOperator() {
+  void aRefusalDropsANestedNodesHost() {
     // Solr 9: a node that forwarded the request sends no errorClass, and its msg quotes the other
     // node's RemoteSolrException message, "Error from server at <host>: <msg>".
-    final RemoteSolrException failed =
+    final RemoteSolrException refused =
         new RemoteSolrException(
             HOST,
-            500,
-            Map.of("msg", SolrCalls.REMOTE_ERROR_PREFIX + OTHER_NODE + ": " + SERVER_ERROR));
+            400,
+            Map.of("msg", SolrCalls.REMOTE_ERROR_PREFIX + OTHER_NODE + ": " + UNDEFINED_FIELD));
 
-    assertThat(translated(failed))
-        .isInstanceOf(IllegalStateException.class)
-        .hasMessage(
-            OPERATION
-                + ": "
-                + SolrCalls.SOLR_REASON_LEAD
-                + SERVER_ERROR
-                + SolrCalls.SERVER_ERROR_HINT);
+    assertThat(translated(refused))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage(OPERATION + ": " + SolrCalls.SOLR_REASON_LEAD + UNDEFINED_FIELD);
   }
 
   @Test
-  void aForwardedRequestsErrorGivesTheOtherNodesReason() {
+  void aForwardedRefusalGivesTheOtherNodesReason() {
     // Solr 10: a node that forwarded the request reports the other node's RemoteSolrException,
     // whose msg is only "Error from server at <host>"; the other node's error object is in details.
+    final RemoteSolrException refused =
+        new RemoteSolrException(
+            HOST,
+            400,
+            Map.of(
+                "errorClass",
+                RemoteSolrException.class.getName(),
+                "msg",
+                SolrCalls.REMOTE_ERROR_PREFIX + OTHER_NODE,
+                "details",
+                List.of(
+                    Map.of(
+                        "remoteHost",
+                        OTHER_NODE,
+                        "remoteError",
+                        Map.of("errorClass", SOLR_EXCEPTION, "msg", UNDEFINED_FIELD)))));
+
+    assertThat(translated(refused))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage(OPERATION + ": " + SolrCalls.SOLR_REASON_LEAD + UNDEFINED_FIELD);
+  }
+
+  @Test
+  void aServerErrorGetsTheFixedStatusTextNotSolrsReason() {
+    // A server-side reason names Solr's internals: node names, ZooKeeper hosts, paths.
+    for (int statusCode : List.of(500, 503)) {
+      final RemoteSolrException failed =
+          new RemoteSolrException(
+              HOST,
+              statusCode,
+              Map.of(
+                  "errorClass",
+                  SOLR_EXCEPTION,
+                  "msg",
+                  SERVER_ERROR
+                      + " on 10.0.0.5:8983_solr, zkHost zk1.internal:2181/solr,"
+                      + " core at /var/solr/data/books_shard1_replica_n1"));
+
+      assertThat(translated(failed))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessage(
+              OPERATION
+                  + ": "
+                  + SolrCalls.STATUS_ERROR.formatted(statusCode)
+                  + SolrCalls.SERVER_ERROR_HINT)
+          .message()
+          .doesNotContain(SERVER_ERROR)
+          .doesNotContain("8983")
+          .doesNotContain("zk1")
+          .doesNotContain("/var/solr");
+    }
+  }
+
+  @Test
+  void aForwardedServerErrorGetsTheFixedStatusText() {
     final RemoteSolrException failed =
         new RemoteSolrException(
             HOST,
@@ -395,11 +445,30 @@ class SolrCallsTest {
     assertThat(translated(failed))
         .isInstanceOf(IllegalStateException.class)
         .hasMessage(
-            OPERATION
-                + ": "
-                + SolrCalls.SOLR_REASON_LEAD
-                + SERVER_ERROR
-                + SolrCalls.SERVER_ERROR_HINT);
+            OPERATION + ": " + SolrCalls.STATUS_ERROR.formatted(500) + SolrCalls.SERVER_ERROR_HINT);
+  }
+
+  @Test
+  void aNodeNameInSolrsReasonIsReplaced() {
+    final RemoteSolrException refused =
+        new RemoteSolrException(
+            HOST,
+            400,
+            Map.of("msg", "No replica of books on solr-node-2.internal:8983_solr is active"));
+
+    assertThat(translated(refused).getMessage())
+        .endsWith(SolrCalls.SOLR_REASON_LEAD + "No replica of books on <node> is active");
+  }
+
+  @Test
+  void aUrlWithAnUppercaseSchemeIsReplaced() {
+    final RemoteSolrException refused =
+        new RemoteSolrException(
+            HOST, 400, Map.of("msg", "Could not fetch HTTPS://configs.internal/schema.xml now"));
+
+    assertThat(translated(refused).getMessage())
+        .endsWith(SolrCalls.SOLR_REASON_LEAD + "Could not fetch <url> now")
+        .doesNotContainIgnoringCase("https://");
   }
 
   @Test

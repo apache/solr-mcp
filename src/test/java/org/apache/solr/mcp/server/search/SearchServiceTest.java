@@ -279,22 +279,18 @@ class SearchServiceTest {
    */
   @Test
   void search_SolrRefusal_ShouldCarrySolrsReasonWithoutTheHost() throws Exception {
-    for (int statusCode : List.of(400, 500)) {
-      SearchService localService =
-          serviceThrowing(
-              new RemoteSolrException(
-                  SOLR_HOST,
-                  statusCode,
-                  Map.of("msg", "Could not read https://internal-solr/x.xml")));
-      Exception e =
-          assertThrows(
-              Exception.class,
-              () -> localService.search("test_collection", "*:*", null, null, null, null, null));
-      assertTrue(e.getMessage().contains("Could not read <url>"), e::getMessage);
-      assertFalse(e.getMessage().contains("internal-solr"), e::getMessage);
-      assertFalse(e.getMessage().contains("Error from server at"), e::getMessage);
-      assertNull(e.getCause(), "MCP must not unwrap a raw Solr failure");
-    }
+    SearchService localService =
+        serviceThrowing(
+            new RemoteSolrException(
+                SOLR_HOST, 400, Map.of("msg", "Could not read https://internal-solr/x.xml")));
+    Exception e =
+        assertThrows(
+            Exception.class,
+            () -> localService.search("test_collection", "*:*", null, null, null, null, null));
+    assertTrue(e.getMessage().contains("Could not read <url>"), e::getMessage);
+    assertFalse(e.getMessage().contains("internal-solr"), e::getMessage);
+    assertFalse(e.getMessage().contains("Error from server at"), e::getMessage);
+    assertNull(e.getCause(), "MCP must not unwrap a raw Solr failure");
   }
 
   @Test
@@ -446,14 +442,15 @@ class SearchServiceTest {
   }
 
   @Test
-  void search_WithServerError_ShouldCarrySolrsReasonAndAskForTheOperator() throws Exception {
+  void search_WithServerError_ShouldGiveTheStatusAndAskForTheOperator() throws Exception {
     SearchService localService =
         serviceThrowing(new RemoteSolrException(SOLR_HOST, 500, Map.of("msg", "internal failure")));
     IllegalStateException e =
         assertThrows(
             IllegalStateException.class,
             () -> localService.search("test_collection", null, null, null, null, null, null));
-    assertTrue(e.getMessage().contains("internal failure"), e::getMessage);
+    assertTrue(e.getMessage().contains("HTTP 500"), e::getMessage);
+    assertFalse(e.getMessage().contains("internal failure"), e::getMessage);
     assertTrue(e.getMessage().contains("operator"), e::getMessage);
     assertNull(e.getCause(), "MCP must not unwrap a raw Solr failure");
   }

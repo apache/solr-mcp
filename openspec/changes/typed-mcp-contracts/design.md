@@ -142,7 +142,8 @@ The docs' remedy for a tool that wants the model to see a failure is to convert 
 |---|---|
 | `RemoteSolrException` 404 | the tool's own hint, e.g. call `list-collections` |
 | `RemoteSolrException` 401/403 | Solr denied access |
-| other `RemoteSolrException` built from Solr's JSON `error` | Solr's reason: the error object's `msg`, with any quoted `Error from server at <host>:` removed (see below) |
+| other 4xx `RemoteSolrException` built from Solr's JSON `error` | Solr's reason: the error object's `msg`, with any quoted `Error from server at <host>:` removed and any URL or SolrCloud node name replaced (see below) |
+| 5xx `RemoteSolrException` | a fixed message naming the HTTP status, never Solr's reason |
 | other `RemoteSolrException` | a fixed message naming the HTTP status |
 | `SolrServerException` for a timeout | Solr did not answer in time |
 | other `SolrServerException`, `IOException` | Solr could not be reached |
@@ -163,7 +164,7 @@ Rejected: an AOP aspect around every `@McpTool` (#273, closed). It does the same
 - **[Risk]** The SDK's output validation turns a contract slip into a failed call in production. → The D1 conformance test covers every tool in CI, including the D2 rule that optional components are `@Nullable`.
 - **[Trade-off]** Dropping unknown Solr attributes hides settings a later Solr adds, for example a new field property. → The contract adds them on purpose. `parameters` keeps class-specific field-type settings, which are the most common case.
 - **[Trade-off]** The uniqueKey lookup adds a Schema API request to every search. → The request is a cheap admin call, and not caching it leaves nothing to go stale (D4).
-- **[Trade-off]** Solr's reason text reaches the model (D9). It describes the failed request, but a server-side failure can name a node or a path. → The host prefix is always removed, credentials cannot appear because `solr.url` rejects user info (#277), and the full exception is in the server log.
+- **[Trade-off]** Solr's reason text reaches the model (D9) for a refused request (4xx), where the model needs it to correct its next call. → A server-side failure (5xx), whose reason can name a node, a ZooKeeper host or a path, gets fixed text instead. In a 4xx reason the host prefix is always removed and any URL or SolrCloud node name is replaced; credentials cannot appear because `solr.url` rejects user info (#277); the full exception is in the server log.
 - **[Trade-off]** Every client-visible output changes at once before 1.0.0. → This is deliberate. Doing it after 1.0.0 would need a breaking release.
 
 ## Migration Plan

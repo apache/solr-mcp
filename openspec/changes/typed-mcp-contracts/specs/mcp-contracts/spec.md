@@ -84,6 +84,17 @@ Error text and result properties that describe a failure SHALL NOT include the S
 - **WHEN** a tool's request to Solr times out
 - **THEN** the error text says Solr did not answer in time, and does not include the request URL
 
+### Requirement: A server-side failure is reported by its status
+When Solr fails on its own side (a 5xx), the error text SHALL name the HTTP status and SHALL NOT include Solr's reason, which can name a node, a ZooKeeper host or a path. In a rejected request's reason (a 4xx), any URL or SolrCloud node name (`host:port_context`) SHALL be replaced.
+
+#### Scenario: Solr fails on its own side
+- **WHEN** a tool's Solr request fails with a 5xx whose JSON `error` names a node, a ZooKeeper host or a path
+- **THEN** the client receives `isError: true` with text naming the HTTP status, and none of Solr's reason
+
+#### Scenario: A rejected request's reason names a node
+- **WHEN** Solr rejects a request with a 4xx whose reason names a SolrCloud node such as `solr-2:8983_solr`
+- **THEN** the error text includes the reason with `<node>` in place of the node name
+
 ### Requirement: Prompts return typed prompt results
 Every prompt SHALL return a prompt result whose `description` is set, with its instructions as one or more messages that each carry an explicit role.
 

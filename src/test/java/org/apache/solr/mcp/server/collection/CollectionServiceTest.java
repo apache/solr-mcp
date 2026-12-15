@@ -404,7 +404,7 @@ class CollectionServiceTest {
   }
 
   @Test
-  void getCollectionStats_OtherSolrException_CarriesSolrsReason() throws Exception {
+  void getCollectionStats_ServerError_GetsTheStatusNotSolrsReason() throws Exception {
     RemoteSolrException serverError =
         new RemoteSolrException(
             "http://solr:8983/solr/test_collection", 500, Map.of("msg", "boom"));
@@ -415,7 +415,8 @@ class CollectionServiceTest {
             IllegalStateException.class,
             () -> collectionService.getCollectionStats("test_collection"));
 
-    assertTrue(exception.getMessage().contains("boom"), exception::getMessage);
+    assertTrue(exception.getMessage().contains("HTTP 500"), exception::getMessage);
+    assertFalse(exception.getMessage().contains("boom"), exception::getMessage);
     assertFalse(exception.getMessage().contains("http://"), exception::getMessage);
     assertNull(exception.getCause());
   }
