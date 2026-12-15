@@ -1,0 +1,87 @@
+# Licensed to the Apache Software Foundation (ASF) under one or more
+# contributor license agreements.  See the NOTICE file distributed with
+# this work for additional information regarding copyright ownership.
+# The ASF licenses this file to You under the Apache License, Version 2.0
+# (the "License"); you may not use this file except in compliance with
+# the License.  You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# See docs/kubernetes.md in the source tree.
+
+image:
+  # For the native image use ghcr.io/apache/solr-mcp with tag <version>-native-http.
+  repository: apache/solr-mcp
+  # Defaults to the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+
+solrCloud:
+  # metadata.name of the SolrCloud. Required unless solr.url is set.
+  name: ""
+  # Defaults to the release namespace.
+  namespace: ""
+  # Must match spec.solrAddressability.commonServicePort.
+  commonServicePort: 80
+  # Port the Solr pods listen on. Used only by the NetworkPolicy.
+  podPort: 8983
+
+solr:
+  # Overrides the derived URL, for a Solr that the operator does not manage.
+  url: ""
+
+auth:
+  enabled: true
+  # Secret in the release namespace. Defaults to <solrCloud.name>-solrcloud-security-bootstrap.
+  secretName: ""
+  username: admin
+  # Key in the secret that holds the password. Defaults to auth.username.
+  passwordKey: ""
+
+mcp:
+  security:
+    # OAuth2 on the MCP endpoint.
+    enabled: true
+    issuerUri: ""
+  # Comma-separated. Empty keeps the application default.
+  corsAllowedOrigins: ""
+
+replicas: 1
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    memory: 1Gi
+
+otel:
+  enabled: false
+  # Full OTLP/HTTP signal paths, for example http://collector:4318/v1/traces
+  tracesUrl: ""
+  metricsUrl: ""
+  logsUrl: ""
+  # Empty keeps the application default of 1.0.
+  samplingProbability: ""
+
+ingress:
+  enabled: false
+  className: ""
+  host: ""
+  tls: []
+
+networkPolicy:
+  enabled: true
+  # TCP 443 egress to any address when mcp.security.issuerUri is set.
+  allowIssuerEgress: true
+  # Further egress rules, appended as written.
+  extraEgress: []
+
+serviceAccount:
+  create: true

@@ -22,6 +22,7 @@
 #   2. unit-tests   - Pure unit tests (no Docker/Testcontainers)
 #   3. integration-tests - Testcontainers-based integration tests
 #   4. solr-compatibility - Multi-version Solr matrix
+#   5. chart        - Helm chart lint and render checks
 #
 # Default Solr 9.9 is already covered by the integration-tests job.
 # ============================================================================
@@ -187,3 +188,109 @@ jobs:
                     name: solr-${{ matrix.solr-version }}-test-results
                     path: build/test-results/integrationTest/
                     retention-days: 7
+
+    # ========================================================================
+    # Job 5: Helm Chart
+    # ========================================================================
+    # Lints deploy/helm/solr-mcp, renders it with each ci/*-values.yaml and
+    # checks the result, and verifies that bad value combinations are rejected.
+    # Helm and yq are preinstalled on the runner. No cluster is involved.
+    # ========================================================================
+    chart:
+        name: Helm Chart
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        env:
+            CHART: deploy/helm/solr-mcp
+
+        steps:
+            -   name: Checkout code
+                uses: actions/checkout@v4
+
+            -   name: Check chart and project versions match
+                shell: bash
+                run: |
+                    project=$(sed -n 's/^version = "\(.*\)"/\1/p' build.gradle.kts | tr -d '\r')
+                    chart=$(yq '.version' "$CHART/Chart.yaml")
+                    app=$(yq '.appVersion' "$CHART/Chart.yaml")
+                    echo "build.gradle.kts=$project version=$chart appVersion=$app"
+                    if [[ -z "$project" || "$chart" != "$project" || "$app" != "$project" ]]; then
+                        echo "::error::Chart.yaml version and appVersion must equal the version in build.gradle.kts"
+                        exit 1
+                    fi
+
+            -   name: Lint
+                run: helm lint --strict "$CHART" -f "$CHART/ci/default-values.yaml"
+
+            -   name: Render and check
+                shell: bash
+                run: |
+                    rendered=$(mktemp)
+                    render() {
+                        echo "--- $1"
+                        helm template solr-mcp "$CHART" --namespace search -f "$CHART/ci/$1" > "$rendered"
+                    }
+                    # expect <value> <yq expression over all rendered documents>
+                    expect() {
+                        local actual
+                        actual=$(yq eval-all "$2" "$rendered")
+                        if [[ "$actual" != "$1" ]]; then
+                            echo "::error::$2: expected '$1', got '$actual'"
+                            exit 1
+                        fi
+                        echo "ok: $2 = $1"
+                    }
+                    container='select(.kind == "Deployment") | .spec.template.spec.containers[0]'
+                    env_var() { echo "$container | .env[] | select(.name == \"$1\")"; }
+                    egress='select(.kind == "NetworkPolicy") | .spec.egress[]'
+
+                    render default-values.yaml
+                    expect 'http://films-solrcloud-common.search:80/solr/' "$(env_var SOLR_URL) | .value"
+                    expect films-solrcloud-security-bootstrap "$(env_var SOLR_PASSWORD) | .valueFrom.secretKeyRef.name"
+                    expect admin "$(env_var SOLR_PASSWORD) | .valueFrom.secretKeyRef.key"
+                    expect false "$(env_var MANAGEMENT_TRACING_EXPORT_OTLP_ENABLED) | .value"
+                    expect false "$(env_var MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED) | .value"
+                    expect false "$(env_var MANAGEMENT_LOGGING_EXPORT_OTLP_ENABLED) | .value"
+                    expect /actuator/health "$container | .startupProbe.httpGet.path"
+                    expect /actuator/health "$container | .livenessProbe.httpGet.path"
+                    expect /actuator/health "$container | .readinessProbe.httpGet.path"
+                    expect 1 '[select(.kind == "NetworkPolicy")] | length'
+                    expect films "$egress | .to[].podSelector.matchLabels.\"solr-cloud\" | select(. != null)"
+                    expect 0 "[$egress | .ports[] | select(.port == 443)] | length"
+
+                    render ingress-oauth-values.yaml
+                    expect 1 '[select(.kind == "Ingress")] | length'
+                    expect web-server "$(env_var SERVER_REQUEST_HEADER_FORWARDED_STRATEGY) | .value"
+                    expect https://idp.example.com/realms/solr "$(env_var OAUTH2_ISSUER_URI) | .value"
+                    expect 1 "[$egress | .ports[] | select(.port == 443 and .protocol == \"TCP\")] | length"
+
+                    render external-solr-values.yaml
+                    expect http://solr.example.com:8983/solr/ "$(env_var SOLR_URL) | .value"
+                    expect 0 "[$(env_var SOLR_USERNAME)] | length"
+                    expect 0 "[$(env_var SOLR_PASSWORD)] | length"
+                    expect 0 "[$egress | .to[].podSelector.matchLabels | select(has(\"solr-cloud\"))] | length"
+
+            -   name: Reject bad values
+                shell: bash
+                run: |
+                    # reject <expected message> [helm arguments...]
+                    reject() {
+                        local message=$1 output
+                        shift
+                        if output=$(helm template solr-mcp "$CHART" "$@" 2>&1); then
+                            echo "::error::rendered, but should have failed: $*"
+                            exit 1
+                        fi
+                        if ! grep -qF "$message" <<<"$output"; then
+                            echo "$output"
+                            echo "::error::failed for an unexpected reason: $*"
+                            exit 1
+                        fi
+                        echo "ok: rejected with '$message'"
+                    }
+                    reject 'Set solrCloud.name, or solr.url'
+                    reject 'native-stdio image has no HTTP transport' \
+                        --set solrCloud.name=films --set image.tag=1.0.0-native-stdio
+                    reject 'ignores mcp.security.enabled=false' \
+                        --set solrCloud.name=films --set image.tag=1.0.0-native-http \
+                        --set mcp.security.enabled=false
