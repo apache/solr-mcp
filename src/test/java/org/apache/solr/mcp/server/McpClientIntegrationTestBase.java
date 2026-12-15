@@ -225,6 +225,13 @@ public abstract class McpClientIntegrationTestBase {
 
     assertNotNull(result);
     assertNotError(result);
+    assertThat(json(result))
+        .isStrictlyEqualTo(
+            """
+            {"collection": "%s", "format": "json", "documentsSubmitted": 5, "documentsIndexed": 5,
+             "fieldNames": ["author", "category", "id", "title"], "fieldCount": 4}
+            """
+                .formatted(COLLECTION));
   }
 
   @Test
@@ -392,6 +399,13 @@ public abstract class McpClientIntegrationTestBase {
 
     assertNotNull(result);
     assertNotError(result);
+    // CSV goes to Solr unchanged, so no counts or field names are reported
+    assertThat(json(result))
+        .isStrictlyEqualTo(
+            """
+            {"collection": "%s", "format": "csv"}
+            """
+                .formatted(COLLECTION));
   }
 
   @Test
@@ -534,9 +548,10 @@ public abstract class McpClientIntegrationTestBase {
 
     assertNotNull(indexResult);
     assertNotError(indexResult);
-    assertTrue(
-        extractText(indexResult).contains("Successfully indexed 1"),
-        "Markdown indexing should report one indexed document: " + extractText(indexResult));
+    JsonContent indexed = json(indexResult);
+    assertThat(indexed).extractingPath("$.format").isEqualTo("markdown");
+    assertThat(indexed).extractingPath("$.documentsSubmitted").isEqualTo(1);
+    assertThat(indexed).extractingPath("$.documentsIndexed").isEqualTo(1);
 
     CallToolResult searchResult =
         mcpClient.callTool(

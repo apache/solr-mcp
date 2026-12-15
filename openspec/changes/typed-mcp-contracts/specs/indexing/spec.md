@@ -4,6 +4,8 @@
 
 Defines what the four indexing tools (`index-json-documents`, `index-csv-documents`, `index-xml-documents`, `index-markdown-documents`) report after a successful indexing call.
 
+The tools take one of two paths. On the **document path** (JSON, Markdown) the server converts the input into Solr documents and sends them in an update request, so it knows every document. On the **content-stream path** (CSV, XML) the server sends the payload unchanged as a content stream, and Solr's update handler reads it.
+
 ## ADDED Requirements
 
 ### Requirement: Indexing returns a typed result instead of prose
@@ -13,8 +15,8 @@ Every indexing tool SHALL return an object with `collection` and `format` (`json
 - **WHEN** a client indexes JSON documents into `books`
 - **THEN** the result has `collection` `books` and `format` `json`
 
-### Requirement: Server-parsed formats report document counts and field names
-For JSON and Markdown, which the server parses itself, the result SHALL include:
+### Requirement: The document path reports document counts and field names
+For JSON and Markdown, which take the document path, the result SHALL include:
 - `documentsSubmitted`: the number of documents the input produced.
 - `documentsIndexed`: the number Solr accepted.
 - `fieldNames`: the field names of the documents Solr accepted, at most 50 in sort order.
@@ -44,8 +46,8 @@ For JSON and Markdown, which the server parses itself, the result SHALL include:
 - **WHEN** one Markdown input yields 4 documents
 - **THEN** `documentsSubmitted` is 4
 
-### Requirement: Pass-through formats report acceptance without counts
-For CSV and XML, which go to Solr unchanged, the result SHALL omit `documentsSubmitted`, `documentsIndexed`, `fieldNames` and `fieldCount`, because Solr's update response carries no document count.
+### Requirement: The content-stream path reports acceptance without counts
+For CSV and XML, which take the content-stream path, the result SHALL omit `documentsSubmitted`, `documentsIndexed`, `fieldNames` and `fieldCount`, because Solr's update response carries no document count.
 
 #### Scenario: Indexing CSV
 - **WHEN** a client indexes CSV and Solr accepts and commits it

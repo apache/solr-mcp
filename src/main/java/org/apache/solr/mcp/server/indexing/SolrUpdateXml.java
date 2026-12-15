@@ -26,8 +26,8 @@ import org.springframework.util.xml.StaxUtils;
 /**
  * Keeps the XML indexing tool to Solr {@code <add>} blocks. Solr's update XML grammar is a command
  * language: {@code <delete>}, {@code <commit>}, {@code <optimize>} and {@code <rollback>} go to the
- * same endpoint as {@code <add>}, so a tool that forwarded blindly would let an indexing call
- * delete a collection. The payload itself is forwarded unchanged; Solr parses it.
+ * same endpoint as {@code <add>}, so a tool that streamed blindly would let an indexing call delete
+ * a collection. The payload itself is streamed unchanged; Solr parses it.
  */
 final class SolrUpdateXml {
 
