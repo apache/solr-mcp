@@ -30,6 +30,9 @@ import io.modelcontextprotocol.spec.McpSchema.Role;
 import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.regex.Pattern;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.SolrServerException;
@@ -51,10 +54,16 @@ import org.apache.solr.mcp.server.collection.CollectionMetrics.HandlerInfo;
 import org.apache.solr.mcp.server.collection.CollectionMetrics.HandlerStats;
 import org.apache.solr.mcp.server.collection.CollectionMetrics.IndexStats;
 import org.apache.solr.mcp.server.config.SolrConfigurationProperties;
+import org.apache.solr.mcp.server.indexing.IndexingService;
+import org.apache.solr.mcp.server.schema.SchemaService;
+import org.apache.solr.mcp.server.search.SearchService;
+import org.apache.solr.mcp.server.security.McpAuthorities;
 import org.apache.solr.mcp.server.util.McpResults;
-import org.apache.solr.mcp.server.util.PromptNames;
+import org.apache.solr.mcp.server.util.PromptArguments;
 import org.apache.solr.mcp.server.util.ResourceErrors;
+import org.apache.solr.mcp.server.util.ResourceUris;
 import org.apache.solr.mcp.server.util.SolrCalls;
+import org.apache.solr.mcp.server.util.SolrQueries;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -67,6 +76,7 @@ import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
+import org.springframework.util.MimeTypeUtils;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -90,13 +100,6 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li><strong>Shard-Aware Operations</strong>: Intelligent handling of SolrCloud shard names and
  *       collection name extraction
  * </ul>
- *
- * <p><strong>Implementation Details:</strong>
- *
- * <p>This class uses extensively documented constants for all API parameters, field names, and
- * paths to ensure maintainability and reduce the risk of typos. All string literals have been
- * replaced with well-named constants that are organized by category (API parameters, response
- * parsing keys, handler paths, statistics fields, etc.).
  *
  * <p><strong>MCP Tool Integration:</strong>
  *
@@ -140,130 +143,93 @@ public class CollectionService {
 
   private static final Logger logger = LoggerFactory.getLogger(CollectionService.class);
 
+  /** Name of the {@code explore-collections} prompt. */
+  private static final String EXPLORE_COLLECTIONS_PROMPT = "explore-collections";
+
+  /**
+   * Description of the {@code explore-collections} prompt, shared by its {@code @McpPrompt} and its
+   * result.
+   */
+  private static final String EXPLORE_COLLECTIONS_PROMPT_DESCRIPTION =
+      "Read-only walkthrough: list collections and characterise each by stats and health.";
+
+  /** Name of the {@code setup-collection} prompt. */
+  private static final String SETUP_COLLECTION_PROMPT = "setup-collection";
+
+  /**
+   * Description of the {@code setup-collection} prompt, shared by its {@code @McpPrompt} and its
+   * result.
+   */
+  private static final String SETUP_COLLECTION_PROMPT_DESCRIPTION =
+      "Guided workflow: validate a name, pick configset / shards / replication factor, create the collection, and verify it.";
+
   /** The fixed error text of {@code solr://collections} when the collections cannot be listed. */
   public static final String COLLECTIONS_RESOURCE_ERROR =
       """
       Failed to list Solr collections. Retry later; if it persists, \
       ask the operator to check Solr availability and the server logs.""";
 
-  // ========================================
-  // Constants for API Parameters and Paths
-  // ========================================
-
-  /** Universal Solr query pattern to match all documents in a collection */
-  private static final String ALL_DOCUMENTS_QUERY = "*:*";
-
   /**
    * Matches a SolrCloud shard/replica suffix at the end of a core name, e.g. {@code _shard1} or
    * {@code _shard1_replica_n1}. Anchored so that collection names merely containing "_shard" are
    * left intact.
    */
-  private static final java.util.regex.Pattern SHARD_SUFFIX_PATTERN =
-      java.util.regex.Pattern.compile("_shard\\d+(_replica.*)?$");
+  private static final Pattern SHARD_SUFFIX_PATTERN = Pattern.compile("_shard\\d+(_replica.*)?$");
 
-  /** Request parameter name for specifying response writer type */
+  // Solr request parameters and paths
+
   private static final String WT_PARAM = "wt";
-
-  /** JSON format specification for response writer type */
   private static final String JSON_FORMAT = "json";
-
-  /** URL path for Solr Metrics admin endpoint */
   private static final String ADMIN_METRICS_PATH = "/admin/metrics";
-
-  /** Request parameter name for specifying the metrics group */
   private static final String GROUP_PARAM = "group";
-
-  /** Request parameter name for filtering metrics by key prefix */
   private static final String PREFIX_PARAM = "prefix";
-
-  /** Metrics group for core-level metrics */
   private static final String CORE_GROUP = "core";
-
-  /** Prefix for cache metrics in the Metrics API */
   private static final String CACHE_METRIC_PREFIX = "CACHE.searcher";
-
-  /** Prefix for select handler metrics in the Metrics API */
   private static final String SELECT_HANDLER_METRIC_PREFIX = "QUERY./select";
-
-  /** Prefix for update handler metrics in the Metrics API */
   private static final String UPDATE_HANDLER_METRIC_PREFIX = "UPDATE./update";
 
-  /** Cache and handler prefixes, comma-separated so one request fetches all */
+  /** Cache and handler prefixes, comma-separated so one request fetches all. */
   private static final String STATS_METRIC_PREFIXES =
       String.join(
           ",", CACHE_METRIC_PREFIX, SELECT_HANDLER_METRIC_PREFIX, UPDATE_HANDLER_METRIC_PREFIX);
 
-  /** Request parameter name for restricting the Luke handler's output sections */
+  /** Luke parameter restricting the handler's output sections; SolrJ has no setter for it. */
   private static final String SHOW_PARAM = "show";
 
-  /** Luke {@value #SHOW_PARAM} value restricting output to the index section */
   private static final String SHOW_INDEX_VALUE = "index";
 
-  // ========================================
-  // Constants for Response Parsing
-  // ========================================
+  // Response keys
 
-  /** Key name for collections list in Collections API responses */
   private static final String COLLECTIONS_KEY = "collections";
-
-  /** Key name for segment count information in Luke response */
   private static final String SEGMENT_COUNT_KEY = "segmentCount";
-
-  /** Top-level key in Metrics API responses */
   private static final String METRICS_KEY = "metrics";
 
-  /** Metrics API key for query result cache */
+  /** Metrics registries of a core are keyed {@code solr.core.<collection>.<shard>.<replica>}. */
+  private static final String CORE_REGISTRY_PREFIX = "solr.core.";
+
   private static final String QUERY_RESULT_CACHE_KEY = "CACHE.searcher.queryResultCache";
-
-  /** Metrics API key for document cache */
   private static final String DOCUMENT_CACHE_KEY = "CACHE.searcher.documentCache";
-
-  /** Metrics API key for filter cache */
   private static final String FILTER_CACHE_KEY = "CACHE.searcher.filterCache";
 
-  /** Flat metric key prefix for select handler stats */
+  /** Handler metrics are flat keys, e.g. {@code QUERY./select.requests}. */
   private static final String SELECT_HANDLER_KEY = "QUERY./select.";
 
-  /** Flat metric key prefix for update handler stats */
   private static final String UPDATE_HANDLER_KEY = "UPDATE./update.";
 
-  // ========================================
-  // Constants for Statistics Field Names
-  // ========================================
+  // Cache and handler statistics fields
 
-  /** Field name for cache/handler lookup count statistics */
   private static final String LOOKUPS_FIELD = "lookups";
-
-  /** Field name for cache hit count statistics */
   private static final String HITS_FIELD = "hits";
-
-  /** Field name for cache hit ratio statistics */
   private static final String HITRATIO_FIELD = "hitratio";
-
-  /** Field name for cache insert count statistics */
   private static final String INSERTS_FIELD = "inserts";
-
-  /** Field name for cache eviction count statistics */
   private static final String EVICTIONS_FIELD = "evictions";
-
-  /** Field name for cache size statistics */
   private static final String SIZE_FIELD = "size";
-
-  /** Field name for handler request count statistics */
   private static final String REQUESTS_FIELD = "requests";
-
-  /** Field name for handler error count statistics */
   private static final String ERRORS_FIELD = "errors";
-
-  /** Field name for handler timeout count statistics */
   private static final String TIMEOUTS_FIELD = "timeouts";
-
-  /** Field name for handler total processing time statistics */
   private static final String TOTAL_TIME_FIELD = "totalTime";
 
-  // ========================================
-  // Constants for Error Messages
-  // ========================================
+  // Error messages
 
   /** Leads the error text of a failed {@code list-collections}. */
   static final String LIST_COLLECTIONS_FAILED = "Listing collections failed";
@@ -274,7 +240,10 @@ public class CollectionService {
   /** Leads the error text of a failed {@code create-collection}. */
   static final String CREATE_COLLECTION_FAILED = "Creating the collection failed";
 
-  /** Default configset name used when none is specified */
+  private static final String BLANK_COLLECTION_NAME_ERROR = "Collection name must not be blank";
+
+  // Collection creation
+
   private static final String DEFAULT_CONFIGSET = "_default";
 
   /**
@@ -285,16 +254,9 @@ public class CollectionService {
    */
   private static final String AUTOCREATED_SUFFIX = ".AUTOCREATED";
 
-  /** Default number of shards for new collections */
   private static final int DEFAULT_NUM_SHARDS = 1;
-
-  /** Default replication factor for new collections */
   private static final int DEFAULT_REPLICATION_FACTOR = 1;
 
-  /** Error message for blank collection name validation */
-  private static final String BLANK_COLLECTION_NAME_ERROR = "Collection name must not be blank";
-
-  /** SolrJ client for communicating with Solr server */
   private final SolrClient solrClient;
 
   private final JsonMapper jsonMapper;
@@ -316,20 +278,6 @@ public class CollectionService {
   }
 
   /**
-   * A {@link LukeRequest} for the {@code index} section only, which is all {@link
-   * #buildIndexStats(LukeResponse)} reads. Without {@code show=index} Solr also lists every field;
-   * SolrJ has no setter for it.
-   */
-  private static final class IndexOnlyLukeRequest extends LukeRequest {
-    @Override
-    public SolrParams getParams() {
-      ModifiableSolrParams params = new ModifiableSolrParams(super.getParams());
-      params.set(SHOW_PARAM, SHOW_INDEX_VALUE);
-      return params;
-    }
-  }
-
-  /**
    * MCP Resource endpoint that returns a list of all available Solr collections.
    *
    * <p>This resource provides a simple way for MCP clients to discover what collections are
@@ -340,12 +288,12 @@ public class CollectionService {
    * @throws io.modelcontextprotocol.spec.McpError an internal error with {@link
    *     #COLLECTIONS_RESOURCE_ERROR} if the collections cannot be listed or serialized
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpResource(
-      uri = "solr://collections",
+      uri = ResourceUris.COLLECTIONS,
       name = "solr-collections",
       description = "List of all Solr collections available in the cluster",
-      mimeType = "application/json")
+      mimeType = MimeTypeUtils.APPLICATION_JSON_VALUE)
   public ReadResourceResult getCollectionsResource(ReadResourceRequest request) {
     try {
       return McpResults.jsonResource(
@@ -353,7 +301,7 @@ public class CollectionService {
     } catch (IllegalArgumentException | IllegalStateException _) {
       // SolrCalls' translation of a failed listing; SolrCalls has already logged the cause.
       throw ResourceErrors.internalError(COLLECTIONS_RESOURCE_ERROR);
-    } catch (Exception e) {
+    } catch (RuntimeException e) {
       // Fixed text only: Solr and SolrJ failure text can carry internal host names,
       // URLs and paths. The log is the sole record of the cause.
       logger.error("Failed to list collections for the collections resource", e);
@@ -376,10 +324,10 @@ public class CollectionService {
    *     CompleteRequest.CompleteArgument#name() name} must be {@code collection}
    * @return up to {@link #MAX_COMPLETION_RESULTS} matching names, with the total match count
    */
-  @PreAuthorize("isAuthenticated()")
-  @McpComplete(uri = "solr://{collection}/schema")
+  @PreAuthorize(McpAuthorities.READ)
+  @McpComplete(uri = ResourceUris.COLLECTION_SCHEMA)
   public CompleteResult completeCollection(CompleteRequest.CompleteArgument argument) {
-    if (!"collection".equals(argument.name())) {
+    if (!PromptArguments.COLLECTION.equals(argument.name())) {
       return McpResults.completion(List.of(), MAX_COMPLETION_RESULTS);
     }
     String prefix = argument.value().toLowerCase(Locale.ROOT);
@@ -405,8 +353,8 @@ public class CollectionService {
    * @param argument the partial value the client is completing
    * @return up to {@link #MAX_COMPLETION_RESULTS} matching names, with the total match count
    */
-  @PreAuthorize("isAuthenticated()")
-  @McpComplete(uri = "solr://{collection}/fields")
+  @PreAuthorize(McpAuthorities.READ)
+  @McpComplete(uri = ResourceUris.COLLECTION_FIELDS)
   public CompleteResult completeFieldsResourceCollection(
       CompleteRequest.CompleteArgument argument) {
     return completeCollection(argument);
@@ -424,8 +372,8 @@ public class CollectionService {
    * @param argument the partial value the client is completing
    * @return up to {@link #MAX_COMPLETION_RESULTS} matching names, with the total match count
    */
-  @PreAuthorize("isAuthenticated()")
-  @McpComplete(prompt = PromptNames.SEARCH_COLLECTION)
+  @PreAuthorize(McpAuthorities.READ)
+  @McpComplete(prompt = SearchService.SEARCH_COLLECTION_PROMPT)
   public CompleteResult completeSearchCollectionPromptArg(
       CompleteRequest.CompleteArgument argument) {
     return completeCollection(argument);
@@ -437,8 +385,8 @@ public class CollectionService {
    * @param argument the partial value the client is completing
    * @return up to {@link #MAX_COMPLETION_RESULTS} matching names, with the total match count
    */
-  @PreAuthorize("isAuthenticated()")
-  @McpComplete(prompt = PromptNames.INDEX_DATA)
+  @PreAuthorize(McpAuthorities.READ)
+  @McpComplete(prompt = IndexingService.INDEX_DATA_PROMPT)
   public CompleteResult completeIndexDataPromptArg(CompleteRequest.CompleteArgument argument) {
     return completeCollection(argument);
   }
@@ -449,8 +397,8 @@ public class CollectionService {
    * @param argument the partial value the client is completing
    * @return up to {@link #MAX_COMPLETION_RESULTS} matching names, with the total match count
    */
-  @PreAuthorize("isAuthenticated()")
-  @McpComplete(prompt = PromptNames.VIEW_SCHEMA)
+  @PreAuthorize(McpAuthorities.READ)
+  @McpComplete(prompt = SchemaService.VIEW_SCHEMA_PROMPT)
   public CompleteResult completeViewSchemaPromptArg(CompleteRequest.CompleteArgument argument) {
     return completeCollection(argument);
   }
@@ -461,8 +409,8 @@ public class CollectionService {
    * @param argument the partial value the client is completing
    * @return up to {@link #MAX_COMPLETION_RESULTS} matching names, with the total match count
    */
-  @PreAuthorize("isAuthenticated()")
-  @McpComplete(prompt = PromptNames.DESIGN_SCHEMA)
+  @PreAuthorize(McpAuthorities.READ)
+  @McpComplete(prompt = SchemaService.DESIGN_SCHEMA_PROMPT)
   public CompleteResult completeDesignSchemaPromptArg(CompleteRequest.CompleteArgument argument) {
     return completeCollection(argument);
   }
@@ -487,11 +435,17 @@ public class CollectionService {
    *     reports it
    * @see CollectionAdminRequest.List
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpTool(
       name = "list-collections",
       annotations = @McpTool.McpAnnotations(readOnlyHint = true),
-      description = "List solr collections")
+      description =
+          """
+          List the names of all collections in the Solr cluster. Call this first when the \
+          user has not named a collection, to check that a collection exists before searching \
+          or indexing, or to pick a free name for create-collection. Aliases are not included; \
+          use list-aliases for those, and get-cluster-status for shards, replicas and nodes. \
+          Returns a list of objects with name; empty when the cluster has no collections.""")
   public List<Collection> listCollections() {
     return collections(Level.WARN);
   }
@@ -560,25 +514,28 @@ public class CollectionService {
    * @see LukeRequest
    * @see #extractCollectionName(String)
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpTool(
       name = "get-collection-stats",
       annotations = @McpTool.McpAnnotations(readOnlyHint = true),
       description =
           """
           Get index size and performance metrics for a Solr collection: document and segment \
-          counts from the index, and cache and request handler statistics. It does not \
-          describe fields; use list-fields for the fields that hold data. Before Solr 9.11 \
-          and 10.1, numDocs and segmentCount of a collection with more than one shard are \
-          one shard's. caches and handlers are those of the one core named in \
-          metricsCore, not the whole collection, and are omitted when Solr's \
-          /admin/metrics API does not provide them; this is expected and not an error. A \
-          cache's hitRatio is 1.0 when it has had no lookups. handlers times (totalTime, \
-          avgTimePerRequest) are in nanoseconds.""",
+          counts from the index, and cache and request handler statistics. Use it when \
+          asked how big a collection is, to confirm documents landed after indexing, or to \
+          look into slow queries. It does not describe fields; use list-fields for the \
+          fields that hold data. Returns index (numDocs, segmentCount), query (time and \
+          total results of a match-all probe), caches (lookups, hit ratio, evictions and \
+          size of each searcher cache) and handlers (request, error and timeout counts and \
+          timings for /select and /update). Before Solr 9.11 and 10.1, numDocs and \
+          segmentCount of a collection with more than one shard are one shard's. caches and \
+          handlers are those of the one core named in metricsCore, not the whole collection, \
+          and are omitted when Solr's /admin/metrics API does not provide them; this is \
+          expected and not an error. A cache's hitRatio is 1.0 when it has had no lookups. \
+          handlers times (totalTime, avgTimePerRequest) are in nanoseconds.""",
       generateOutputSchema = true)
   public CollectionMetrics getCollectionStats(
       @McpToolParam(description = "Solr collection to get stats/metrics for") String collection) {
-    // Extract actual collection name from shard name if needed
     String actualCollection = extractCollectionName(collection);
     String notFound = SolrCalls.collectionNotFound(actualCollection);
 
@@ -625,11 +582,7 @@ public class CollectionService {
    * @see LukeResponse
    */
   IndexStats buildIndexStats(LukeResponse lukeResponse) {
-    NamedList<Object> indexInfo = lukeResponse.getIndexInfo();
-
-    // Extract index information using helper methods
-    Integer segmentCount = getInteger(indexInfo, SEGMENT_COUNT_KEY);
-
+    Integer segmentCount = getInteger(lukeResponse.getIndexInfo(), SEGMENT_COUNT_KEY);
     return new IndexStats(lukeResponse.getNumDocs(), segmentCount);
   }
 
@@ -802,39 +755,38 @@ public class CollectionService {
    * @param collection the collection name
    * @return the first matching core's registry name and metrics, or null if unavailable
    */
-  @SuppressWarnings("unchecked")
   private @Nullable CoreMetrics fetchMetrics(String collection) {
-    ModifiableSolrParams params = new ModifiableSolrParams();
-    params.set(GROUP_PARAM, CORE_GROUP);
-    params.set(PREFIX_PARAM, STATS_METRIC_PREFIXES);
-    params.set(WT_PARAM, JSON_FORMAT);
-
-    // Metrics API is a node-level endpoint, not per-collection
-    GenericSolrRequest request =
-        new GenericSolrRequest(SolrRequest.METHOD.GET, ADMIN_METRICS_PATH, params);
-
     NamedList<?> response;
     try {
-      response = solrClient.request(request);
+      response = solrClient.request(buildMetricsRequest());
     } catch (SolrServerException | IOException | SolrException e) {
       logger.debug("Cache/handler metrics unavailable for collection: {}", collection, e);
       return null;
     }
     NamedList<?> metrics = (NamedList<?>) response.get(METRICS_KEY);
-    if (metrics == null || metrics.size() == 0) {
-      return null;
-    }
+    return metrics == null ? null : findCoreRegistry(metrics, collection).orElse(null);
+  }
 
-    // Find the core registry matching the requested collection
-    // Keys are like "solr.core.<collection>.<shard>.<replica>"
-    String corePrefix = "solr.core." + collection + ".";
+  /** The Metrics API is a node-level endpoint, so the request is not bound to a collection. */
+  private static GenericSolrRequest buildMetricsRequest() {
+    ModifiableSolrParams params = new ModifiableSolrParams();
+    params.set(GROUP_PARAM, CORE_GROUP);
+    params.set(PREFIX_PARAM, STATS_METRIC_PREFIXES);
+    params.set(WT_PARAM, JSON_FORMAT);
+    return new GenericSolrRequest(SolrRequest.METHOD.GET, ADMIN_METRICS_PATH, params);
+  }
+
+  /** Finds the first core registry belonging to {@code collection} in a node's metrics. */
+  @SuppressWarnings("unchecked")
+  private static Optional<CoreMetrics> findCoreRegistry(NamedList<?> metrics, String collection) {
+    String corePrefix = CORE_REGISTRY_PREFIX + collection + ".";
     for (int i = 0; i < metrics.size(); i++) {
       String key = metrics.getName(i);
       if (key != null && key.startsWith(corePrefix)) {
-        return new CoreMetrics(key, (NamedList<Object>) metrics.getVal(i));
+        return Optional.of(new CoreMetrics(key, (NamedList<Object>) metrics.getVal(i)));
       }
     }
-    return null;
+    return Optional.empty();
   }
 
   /**
@@ -918,7 +870,7 @@ public class CollectionService {
    *   <li><strong>Availability</strong>: Collection responds to ping requests
    *   <li><strong>Performance</strong>: Response time measurement
    *   <li><strong>Content</strong>: Document count verification using universal query ({@value
-   *       #ALL_DOCUMENTS_QUERY})
+   *       SolrQueries#MATCH_ALL})
    * </ul>
    *
    * <p><strong>Success Criteria:</strong>
@@ -943,12 +895,20 @@ public class CollectionService {
    * @see HealthStatus
    * @see SolrPingResponse
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpTool(
       name = "check-health",
       annotations = @McpTool.McpAnnotations(readOnlyHint = true),
       generateOutputSchema = true,
-      description = "Check health of a Solr collection")
+      description =
+          """
+          Check that one collection answers queries: pings it, then counts its documents. \
+          Use it when a search or indexing call fails, or to confirm a collection is ready \
+          after create-collection. It does not report replica state, so it can report \
+          healthy while a replica is down; use get-cluster-status for replicas and nodes. \
+          An unhealthy collection is a normal result, not an error. Returns collection and \
+          healthy; when healthy, also pingMillis and numDocs; otherwise reason: \
+          COLLECTION_NOT_FOUND, SOLR_UNREACHABLE, PING_FAILED or QUERY_FAILED.""")
   public HealthStatus checkHealth(
       @McpToolParam(description = "Solr collection") String collection) {
     String actualCollection = extractCollectionName(collection);
@@ -968,7 +928,7 @@ public class CollectionService {
     }
     try {
       QueryResponse statsResponse =
-          solrClient.query(actualCollection, new SolrQuery(ALL_DOCUMENTS_QUERY).setRows(0));
+          solrClient.query(actualCollection, new SolrQuery(SolrQueries.MATCH_ALL).setRows(0));
       return HealthStatus.healthy(
           actualCollection,
           pingResponse.getElapsedTime(),
@@ -1004,7 +964,7 @@ public class CollectionService {
    * @throws IllegalStateException if Solr failed or could not be reached
    * @see SolrCalls
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.ADMIN)
   @McpTool(
       name = "create-collection",
       annotations = @McpTool.McpAnnotations(destructiveHint = false),
@@ -1012,7 +972,12 @@ public class CollectionService {
           """
           Create a new Solr collection. By default it gets its own copy of the _default configset, \
           so its schema is independent of other collections. Pass configSet only to share an existing \
-          configset. numShards and replicationFactor default to 1.""",
+          configset; call list-configsets to see the available configsets. numShards and \
+          replicationFactor default to 1. Use it when the user asks for a new collection, or \
+          has data to index and no collection to hold it; call list-collections first, \
+          because the call fails if the name is taken. Returns name, configSet (the \
+          configset actually used, <name>.AUTOCREATED for a private copy), numShards and \
+          replicationFactor.""",
       generateOutputSchema = true)
   public CollectionCreationResult createCollection(
       @McpToolParam(description = "Name of the collection to create") String name,
@@ -1033,24 +998,30 @@ public class CollectionService {
       throw new IllegalArgumentException(BLANK_COLLECTION_NAME_ERROR);
     }
 
-    int effectiveShards = numShards != null ? numShards : DEFAULT_NUM_SHARDS;
-    int effectiveRf = replicationFactor != null ? replicationFactor : DEFAULT_REPLICATION_FACTOR;
-
-    String effectiveConfigSet;
-    CollectionAdminRequest.Create request;
-    if (configSet == null || configSet.isBlank() || configSet.equals(DEFAULT_CONFIGSET)) {
-      // No collection.configName: Solr makes the private copy.
-      effectiveConfigSet = name + AUTOCREATED_SUFFIX;
-      request = CollectionAdminRequest.createCollection(name, effectiveShards, effectiveRf);
-    } else {
-      effectiveConfigSet = configSet;
-      request =
-          CollectionAdminRequest.createCollection(name, configSet, effectiveShards, effectiveRf);
-    }
+    int shards = Objects.requireNonNullElse(numShards, DEFAULT_NUM_SHARDS);
+    int replicas = Objects.requireNonNullElse(replicationFactor, DEFAULT_REPLICATION_FACTOR);
+    Optional<String> sharedConfigSet = sharedConfigSet(configSet);
+    CollectionAdminRequest.Create request =
+        sharedConfigSet
+            .map(shared -> CollectionAdminRequest.createCollection(name, shared, shards, replicas))
+            // No collection.configName: Solr makes the private copy.
+            .orElseGet(() -> CollectionAdminRequest.createCollection(name, shards, replicas));
     SolrCalls.call(
         CREATE_COLLECTION_FAILED, SolrCalls.ADMIN_API_NOT_FOUND, () -> request.process(solrClient));
 
-    return new CollectionCreationResult(name, effectiveConfigSet, effectiveShards, effectiveRf);
+    return new CollectionCreationResult(
+        name, sharedConfigSet.orElse(name + AUTOCREATED_SUFFIX), shards, replicas);
+  }
+
+  /**
+   * The configset to bind by reference, or empty when the collection should get a private copy of
+   * {@value #DEFAULT_CONFIGSET} (no configset given, or {@value #DEFAULT_CONFIGSET} itself).
+   */
+  private static Optional<String> sharedConfigSet(@Nullable String configSet) {
+    if (configSet == null || configSet.isBlank() || configSet.equals(DEFAULT_CONFIGSET)) {
+      return Optional.empty();
+    }
+    return Optional.of(configSet);
   }
 
   /**
@@ -1059,14 +1030,14 @@ public class CollectionService {
    *
    * @return the prompt text instructing the model how to explore collections
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpPrompt(
-      name = PromptNames.EXPLORE_COLLECTIONS,
+      name = EXPLORE_COLLECTIONS_PROMPT,
       title = "Explore Solr collections",
-      description = PromptNames.EXPLORE_COLLECTIONS_DESCRIPTION)
+      description = EXPLORE_COLLECTIONS_PROMPT_DESCRIPTION)
   public GetPromptResult exploreCollectionsPrompt() {
     return McpResults.prompt(
-        PromptNames.EXPLORE_COLLECTIONS_DESCRIPTION,
+        EXPLORE_COLLECTIONS_PROMPT_DESCRIPTION,
         Role.USER,
         """
 				You are exploring an Apache Solr cluster through MCP tools. Goal: produce a concise,
@@ -1096,22 +1067,22 @@ public class CollectionService {
    * MCP prompt that guides the client through creating a new Solr collection: validate the name,
    * pick configset / shards / replication factor, create the collection, and verify it.
    *
-   * @param name desired collection name (lowercase letters, digits, underscores, hyphens — no
-   *     spaces)
+   * @param name desired collection name (letters, digits, periods, underscores and hyphens, not
+   *     starting with a hyphen)
    * @param purpose optional one-line description of what the collection is for; may be {@code null}
    *     or blank
    * @return the prompt text instructing the model how to set up the collection
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpPrompt(
-      name = PromptNames.SETUP_COLLECTION,
+      name = SETUP_COLLECTION_PROMPT,
       title = "Set up a new Solr collection",
-      description = PromptNames.SETUP_COLLECTION_DESCRIPTION)
+      description = SETUP_COLLECTION_PROMPT_DESCRIPTION)
   public GetPromptResult setupCollectionPrompt(
       @McpArg(
               name = "name",
               description =
-                  "Desired collection name. Lowercase letters, digits, underscores, hyphens — no spaces.",
+                  "Desired collection name. Letters, digits, periods, underscores and hyphens, not starting with a hyphen.",
               required = true)
           String name,
       @McpArg(
@@ -1123,12 +1094,13 @@ public class CollectionService {
     String purposeLine =
         (purpose == null || purpose.isBlank()) ? "" : "\nPurpose: " + purpose.strip() + "\n";
     return McpResults.prompt(
-        PromptNames.SETUP_COLLECTION_DESCRIPTION,
+        SETUP_COLLECTION_PROMPT_DESCRIPTION,
         Role.USER,
         """
 				You are setting up a new Solr collection named `%s` through MCP tools.%s
 				1. Validate the name.
-				   - Lowercase letters, digits, underscores, hyphens only — no spaces or uppercase.
+				   - Solr accepts letters (either case), digits, periods, underscores and hyphens, and
+				     the name must not start with a hyphen. Spaces and other characters are rejected.
 				   - Call `list-collections` and confirm `%s` does not already exist. If it does, stop
 				     and tell the user.
 
@@ -1161,5 +1133,19 @@ public class CollectionService {
                 name,
                 name,
                 name));
+  }
+
+  /**
+   * A {@link LukeRequest} for the {@code index} section only, which is all {@link
+   * #buildIndexStats(LukeResponse)} reads. Without {@code show=index} Solr also lists every field;
+   * SolrJ has no setter for it.
+   */
+  private static final class IndexOnlyLukeRequest extends LukeRequest {
+    @Override
+    public SolrParams getParams() {
+      ModifiableSolrParams params = new ModifiableSolrParams(super.getParams());
+      params.set(SHOW_PARAM, SHOW_INDEX_VALUE);
+      return params;
+    }
   }
 }

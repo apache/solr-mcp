@@ -22,7 +22,6 @@ import io.modelcontextprotocol.spec.McpSchema.Role;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -37,9 +36,9 @@ import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.util.ContentStreamBase;
 import org.apache.solr.mcp.server.indexing.IndexingResult.Format;
 import org.apache.solr.mcp.server.indexing.documentcreator.IndexingDocumentCreator;
+import org.apache.solr.mcp.server.security.McpAuthorities;
 import org.apache.solr.mcp.server.util.McpResults;
-import org.apache.solr.mcp.server.util.PromptNames;
-import org.apache.solr.mcp.server.util.PromptText;
+import org.apache.solr.mcp.server.util.PromptArguments;
 import org.apache.solr.mcp.server.util.SolrCalls;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -119,16 +118,42 @@ import org.springframework.stereotype.Service;
  *
  * @see SolrInputDocument
  * @see SolrClient
- * @see org.springframework.ai.tool.annotation.Tool
+ * @see McpTool
  */
 @Service
 @Observed
 public class IndexingService {
 
+  /** The description of the {@code collection} parameter of every indexing tool. */
+  private static final String COLLECTION_PARAM_DESCRIPTION = "Solr collection to index into";
+
   private static final Logger logger = LoggerFactory.getLogger(IndexingService.class);
+
+  /**
+   * Name of the {@code index-data} prompt. Public because {@code CollectionService} binds its
+   * {@code @McpComplete} handler to this name, and MCP matches the two by exact string, so both
+   * sides must reference this constant.
+   */
+  public static final String INDEX_DATA_PROMPT = "index-data";
+
+  /**
+   * Description of the {@code index-data} prompt, shared by its {@code @McpPrompt} and its result.
+   */
+  private static final String INDEX_DATA_PROMPT_DESCRIPTION =
+      "Guides the assistant through verifying the target schema, picking the right indexing tool for the input format, and confirming the result.";
 
   /** Solr's update handler, which reads CSV and update XML by their content type. */
   private static final String UPDATE_PATH = "/update";
+
+  /** Solr's CSV handler parameter that reads the first row as the field names. */
+  private static final String CSV_HEADER_PARAM = "header";
+
+  private static final String CSV_CONTENT_TYPE = "text/csv; charset=UTF-8";
+
+  // Soft-commit flags, named so the setAction and commit calls read as what they request.
+  private static final boolean WAIT_FLUSH = false;
+  private static final boolean WAIT_SEARCHER = true;
+  private static final boolean SOFT_COMMIT = true;
 
   /** Maximum number of distinct field names listed in an indexing result. */
   static final int MAX_REPORTED_FIELDS = 50;
@@ -138,7 +163,8 @@ public class IndexingService {
    * It is a compile-time constant so the annotations can use it.
    */
   private static final String DOCUMENT_PATH_RESULT_DESCRIPTION =
-      "Returns documentsSubmitted, documentsIndexed (lower when Solr rejected some documents),"
+      "The documents are committed and searchable when the call returns. Returns collection,"
+          + " format, documentsSubmitted, documentsIndexed (lower when Solr rejected some documents),"
           + " fieldNames (up to "
           + MAX_REPORTED_FIELDS
           + " field names of the indexed documents, in sort order) and fieldCount (how many"
@@ -154,10 +180,20 @@ public class IndexingService {
   /** Leads the error text of a failed indexing tool. */
   static final String INDEXING_FAILED = "Indexing failed";
 
-  /** SolrJ client for communicating with Solr server */
+  /** MCP tool name of {@link #indexJsonDocuments}; {@link Format#json} names it too. */
+  static final String INDEX_JSON_TOOL = "index-json-documents";
+
+  /** MCP tool name of {@link #indexCsvDocuments}; {@link Format#csv} names it too. */
+  static final String INDEX_CSV_TOOL = "index-csv-documents";
+
+  /** MCP tool name of {@link #indexXmlDocuments}; {@link Format#xml} names it too. */
+  static final String INDEX_XML_TOOL = "index-xml-documents";
+
+  /** MCP tool name of {@link #indexMarkdownDocuments}; {@link Format#markdown} names it too. */
+  static final String INDEX_MARKDOWN_TOOL = "index-markdown-documents";
+
   private final SolrClient solrClient;
 
-  /** Service for creating SolrInputDocument objects from various data formats */
   private final IndexingDocumentCreator indexingDocumentCreator;
 
   /**
@@ -222,18 +258,20 @@ public class IndexingService {
    * @see IndexingDocumentCreator#createSchemalessDocumentsFromJson(List)
    * @see #indexDocuments(String, List)
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.WRITE)
   @McpTool(
-      name = "index-json-documents",
+      name = INDEX_JSON_TOOL,
       annotations = @McpTool.McpAnnotations(idempotentHint = true),
       description =
           "Index documents passed as a JSON array of objects into Solr collection; one object"
               + " per document, multi-valued fields as arrays, nested objects flattened with underscores."
-              + " Pass the array itself, not a JSON string. Field names are used as given. "
+              + " Pass the array itself, not a JSON string. Field names are used as given."
+              + " Use it when the data is JSON or records you can write as objects; for CSV,"
+              + " Solr XML or markdown input use the tool for that format instead. "
               + DOCUMENT_PATH_RESULT_DESCRIPTION,
       generateOutputSchema = true)
   public IndexingResult indexJsonDocuments(
-      @McpToolParam(description = "Solr collection to index into") String collection,
+      @McpToolParam(description = COLLECTION_PARAM_DESCRIPTION) String collection,
       @McpToolParam(description = "Documents to index: a JSON array with one object per document")
           List<Map<String, Object>> documents) {
     List<SolrInputDocument> schemalessDocuments =
@@ -255,23 +293,26 @@ public class IndexingService {
    * @throws IllegalStateException if Solr failed or could not be reached
    * @see SolrCalls
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.WRITE)
   @McpTool(
-      name = "index-csv-documents",
+      name = INDEX_CSV_TOOL,
       annotations = @McpTool.McpAnnotations(idempotentHint = true),
       description =
           """
           Index documents from CSV string into Solr collection via Solr's CSV handler. The first row \
           is the header and its column names are used as the field names, as given; repeat a column name \
-          to make that field multi-valued; empty cells are skipped. Solr accepts or rejects the \
-          payload as a whole and reports no document count""",
+          to make that field multi-valued; empty cells are skipped. Use it when the data is \
+          already CSV; do not convert it to JSON first. Solr accepts or rejects the payload as \
+          a whole and reports no document count, so the result has only collection and \
+          format; the documents are committed and searchable when it returns. Call \
+          get-collection-stats to count them.""",
       generateOutputSchema = true)
   public IndexingResult indexCsvDocuments(
-      @McpToolParam(description = "Solr collection to index into") String collection,
+      @McpToolParam(description = COLLECTION_PARAM_DESCRIPTION) String collection,
       @McpToolParam(description = "CSV string containing documents to index") String csv) {
     ContentStreamUpdateRequest request = new ContentStreamUpdateRequest(UPDATE_PATH);
-    request.setParam("header", "true");
-    request.addContentStream(new ContentStreamBase.StringStream(csv, "text/csv; charset=UTF-8"));
+    request.setParam(CSV_HEADER_PARAM, Boolean.TRUE.toString());
+    request.addContentStream(new ContentStreamBase.StringStream(csv, CSV_CONTENT_TYPE));
     return indexAsContentStream(collection, request, Format.csv);
   }
 
@@ -290,20 +331,23 @@ public class IndexingService {
    * @throws IllegalStateException if Solr failed or could not be reached
    * @see SolrCalls
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.WRITE)
   @McpTool(
-      name = "index-xml-documents",
+      name = INDEX_XML_TOOL,
       annotations = @McpTool.McpAnnotations(idempotentHint = true),
       description =
           """
           Index documents from Solr update XML into Solr collection: <add><doc><field name="id">1</field>\
           <field name="genres">a</field><field name="genres">b</field></doc></add>; repeat <field> for \
           multi-valued fields. Only <add> blocks are accepted; delete and commit commands are rejected. \
-          Field names are used as given. Solr accepts or rejects the payload as a whole and \
-          reports no document count""",
+          Field names are used as given. Use it when the data is already in Solr's update XML \
+          format; for any other XML, convert it to JSON and use index-json-documents. Solr \
+          accepts or rejects the payload as a whole and reports no document count, so the \
+          result has only collection and format; the documents are committed and searchable \
+          when it returns. Call get-collection-stats to count them.""",
       generateOutputSchema = true)
   public IndexingResult indexXmlDocuments(
-      @McpToolParam(description = "Solr collection to index into") String collection,
+      @McpToolParam(description = COLLECTION_PARAM_DESCRIPTION) String collection,
       @McpToolParam(description = "Solr update XML: an <add> block of <doc> elements") String xml) {
     SolrUpdateXml.requireAddBlock(xml);
     ContentStreamUpdateRequest request = new ContentStreamUpdateRequest(UPDATE_PATH);
@@ -323,11 +367,10 @@ public class IndexingService {
    */
   private IndexingResult indexAsContentStream(
       String collection, ContentStreamUpdateRequest request, Format format) {
-    request.setAction(AbstractUpdateRequest.ACTION.COMMIT, false, true, true);
     SolrCalls.call(
         INDEXING_FAILED,
         SolrCalls.collectionNotFound(collection),
-        () -> request.process(solrClient, collection));
+        () -> withSoftCommit(request).process(solrClient, collection));
     return new IndexingResult(collection, format, null, null, null, null);
   }
 
@@ -380,9 +423,9 @@ public class IndexingService {
    * @see IndexingDocumentCreator#createSchemalessDocumentsFromMarkdown(String)
    * @see #indexDocuments(String, List)
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.WRITE)
   @McpTool(
-      name = "index-markdown-documents",
+      name = INDEX_MARKDOWN_TOOL,
       annotations = @McpTool.McpAnnotations(idempotentHint = true),
       description =
           "Index markdown documents into Solr collection, one array element per document, extracting front matter, title, headings, and body text from each. "
@@ -392,7 +435,7 @@ public class IndexingService {
               + DOCUMENT_PATH_RESULT_DESCRIPTION,
       generateOutputSchema = true)
   public IndexingResult indexMarkdownDocuments(
-      @McpToolParam(description = "Solr collection to index into") String collection,
+      @McpToolParam(description = COLLECTION_PARAM_DESCRIPTION) String collection,
       @McpToolParam(
               description =
                   "Markdown documents to index, one string per document, each optionally starting with YAML front matter")
@@ -465,15 +508,20 @@ public class IndexingService {
       throws SolrServerException, IOException {
     UpdateRequest request = new UpdateRequest();
     request.add(documents);
-    request.setAction(AbstractUpdateRequest.ACTION.COMMIT, false, true, true);
     try {
-      request.process(solrClient, collection);
+      withSoftCommit(request).process(solrClient, collection);
       return List.copyOf(documents);
     } catch (SolrException e) {
       requireBadRequest(e);
       logger.warn("Solr rejected the batch, retrying documents individually", e);
     }
+    return indexIndividually(collection, documents);
+  }
 
+  /** Adds each document on its own, skipping the ones Solr rejects, then commits once. */
+  private List<SolrInputDocument> indexIndividually(
+      String collection, List<SolrInputDocument> documents)
+      throws SolrServerException, IOException {
     List<SolrInputDocument> accepted = new ArrayList<>();
     for (SolrInputDocument document : documents) {
       try {
@@ -484,8 +532,17 @@ public class IndexingService {
         logger.debug("Solr rejected an individual document", e);
       }
     }
-    solrClient.commit(collection, false, true, true);
+    solrClient.commit(collection, WAIT_FLUSH, WAIT_SEARCHER, SOFT_COMMIT);
     return List.copyOf(accepted);
+  }
+
+  /**
+   * Requests a soft commit on the update itself: {@code waitSearcher} makes the documents
+   * searchable when the call returns, while the segment fsync is left to Solr's {@code autoCommit}.
+   */
+  private static <T extends AbstractUpdateRequest> T withSoftCommit(T request) {
+    request.setAction(AbstractUpdateRequest.ACTION.COMMIT, WAIT_FLUSH, WAIT_SEARCHER, SOFT_COMMIT);
+    return request;
   }
 
   /**
@@ -502,57 +559,26 @@ public class IndexingService {
   }
 
   /**
-   * Maps an input-format keyword to the canonical format name, the MCP tool, and the payload
-   * parameter for that format.
-   *
-   * @param format canonical format name, so the prompt reads "markdown" even when the caller passed
-   *     the {@code md} alias
-   * @param name the MCP tool that indexes this format
-   * @param paramName the tool's payload parameter name
-   * @param payload prose describing what to pass for {@code paramName}
-   */
-  private record IndexTool(String format, String name, String paramName, String payload) {}
-
-  private static IndexTool resolveIndexTool(String format) {
-    String normalized = format.trim().toLowerCase(Locale.ROOT);
-    return switch (normalized) {
-      case "json" ->
-          new IndexTool(
-              "json",
-              "index-json-documents",
-              "documents",
-              "the documents as a JSON array of objects, not as a string");
-      case "csv" -> new IndexTool("csv", "index-csv-documents", "csv", "the CSV text");
-      case "xml" -> new IndexTool("xml", "index-xml-documents", "xml", "the XML text");
-      case "markdown", "md" ->
-          new IndexTool(
-              "markdown",
-              "index-markdown-documents",
-              "documents",
-              "the markdown documents, one string per document, each optionally starting with YAML front matter");
-      default ->
-          throw new IllegalArgumentException(
-              "format must be one of json/csv/xml/markdown, got: " + format);
-    };
-  }
-
-  /**
    * MCP prompt that guides the client through indexing documents: verify the target schema, pick
    * the right indexing tool for the input format, and confirm the result.
    *
    * @param collection target Solr collection name
-   * @param format document format; one of {@code json}, {@code csv}, or {@code xml}
+   * @param format document format; one of {@code json}, {@code csv}, {@code xml}, or {@code
+   *     markdown} (alias {@code md})
    * @param sample optional small sample of the input document(s) to ground field-shape decisions;
    *     may be {@code null} or blank
    * @return the prompt text instructing the model how to index the documents
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpPrompt(
-      name = PromptNames.INDEX_DATA,
+      name = INDEX_DATA_PROMPT,
       title = "Index documents into a Solr collection",
-      description = PromptNames.INDEX_DATA_DESCRIPTION)
+      description = INDEX_DATA_PROMPT_DESCRIPTION)
   public GetPromptResult indexDataPrompt(
-      @McpArg(name = "collection", description = "Target Solr collection name", required = true)
+      @McpArg(
+              name = PromptArguments.COLLECTION,
+              description = PromptArguments.COLLECTION_DESCRIPTION,
+              required = true)
           String collection,
       @McpArg(
               name = "format",
@@ -565,14 +591,13 @@ public class IndexingService {
                   "Optional small sample of the input document(s) to ground field-shape decisions",
               required = false)
           @Nullable String sample) {
-    IndexTool indexTool = resolveIndexTool(format);
+    Format indexFormat = Format.parse(format);
     String sampleSection =
-        PromptText.optionalCodeBlock(
-            sample,
-            "Sample input:",
-            "No sample was provided. If the user has not pasted the documents yet, ask for them (or a representative subset) before indexing.");
+        sample == null || sample.isBlank()
+            ? "   - No sample was provided. If the user has not pasted the documents yet, ask for them (or a representative subset) before indexing."
+            : "   - Sample input:\n\n     ```\n" + sample.strip().indent(5) + "     ```";
     return McpResults.prompt(
-        PromptNames.INDEX_DATA_DESCRIPTION,
+        INDEX_DATA_PROMPT_DESCRIPTION,
         Role.USER,
         """
 				You are indexing %s data into collection `%s` via MCP tools. Work incrementally and
@@ -609,14 +634,14 @@ public class IndexingService {
 				searching it.
 				"""
             .formatted(
-                indexTool.format(),
+                indexFormat.name(),
                 collection,
                 collection,
                 sampleSection,
-                indexTool.name(),
+                indexFormat.toolName(),
                 collection,
-                indexTool.paramName(),
-                indexTool.payload(),
+                indexFormat.paramName(),
+                indexFormat.payload(),
                 collection));
   }
 }

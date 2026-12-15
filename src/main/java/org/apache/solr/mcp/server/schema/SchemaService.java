@@ -16,8 +16,6 @@
  */
 package org.apache.solr.mcp.server.schema;
 
-import static org.apache.solr.mcp.server.util.PromptText.optionalCodeBlock;
-
 import io.micrometer.observation.annotation.Observed;
 import io.modelcontextprotocol.spec.McpSchema.GetPromptResult;
 import io.modelcontextprotocol.spec.McpSchema.ReadResourceRequest;
@@ -26,6 +24,7 @@ import io.modelcontextprotocol.spec.McpSchema.Role;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.request.LukeRequest;
 import org.apache.solr.client.solrj.request.schema.AnalyzerDefinition;
@@ -33,9 +32,11 @@ import org.apache.solr.client.solrj.request.schema.FieldTypeDefinition;
 import org.apache.solr.client.solrj.request.schema.SchemaRequest;
 import org.apache.solr.client.solrj.response.LukeResponse;
 import org.apache.solr.common.luke.FieldFlag;
+import org.apache.solr.mcp.server.security.McpAuthorities;
 import org.apache.solr.mcp.server.util.McpResults;
-import org.apache.solr.mcp.server.util.PromptNames;
+import org.apache.solr.mcp.server.util.PromptArguments;
 import org.apache.solr.mcp.server.util.ResourceErrors;
+import org.apache.solr.mcp.server.util.ResourceUris;
 import org.apache.solr.mcp.server.util.SolrCalls;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -47,6 +48,7 @@ import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
+import org.springframework.util.MimeTypeUtils;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -116,13 +118,43 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * @see CollectionSchema
  * @see org.apache.solr.client.solrj.request.schema.SchemaRequest
- * @see org.springframework.ai.tool.annotation.Tool
+ * @see McpTool
  */
 @Service
 @Observed
 public class SchemaService {
 
+  /** The description of the {@code collection} parameter of the schema tools that take one. */
+  private static final String COLLECTION_PARAM_DESCRIPTION = "Solr collection name";
+
   private static final Logger logger = LoggerFactory.getLogger(SchemaService.class);
+
+  /**
+   * Name of the {@code view-schema} prompt. Public because {@code CollectionService} binds its
+   * {@code @McpComplete} handler to this name, and MCP matches the two by exact string, so both
+   * sides must reference this constant.
+   */
+  public static final String VIEW_SCHEMA_PROMPT = "view-schema";
+
+  /**
+   * Description of the {@code view-schema} prompt, shared by its {@code @McpPrompt} and its result.
+   */
+  private static final String VIEW_SCHEMA_PROMPT_DESCRIPTION =
+      "Read-only walkthrough: fetch the schema and summarize fields, types, dynamic fields, copy fields, and the unique key.";
+
+  /**
+   * Name of the {@code design-schema} prompt. Public because {@code CollectionService} binds its
+   * {@code @McpComplete} handler to this name, and MCP matches the two by exact string, so both
+   * sides must reference this constant.
+   */
+  public static final String DESIGN_SCHEMA_PROMPT = "design-schema";
+
+  /**
+   * Description of the {@code design-schema} prompt, shared by its {@code @McpPrompt} and its
+   * result.
+   */
+  private static final String DESIGN_SCHEMA_PROMPT_DESCRIPTION =
+      "Guides the assistant through inspecting an existing Solr schema, choosing appropriate field types, and applying additive schema changes via the Schema API.";
 
   /**
    * The fixed error text of {@code solr://{collection}/schema} for any failure but a missing
@@ -194,13 +226,13 @@ public class SchemaService {
    *     exist, or an internal error with {@link #SCHEMA_RESOURCE_ERROR} if the schema cannot be
    *     retrieved or serialized
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpResource(
-      uri = "solr://{collection}/schema",
+      uri = ResourceUris.COLLECTION_SCHEMA,
       name = "solr-collection-schema",
       description =
           "Full schema definition for a Solr collection: field types, declared fields, dynamic-field patterns and copy fields",
-      mimeType = "application/json")
+      mimeType = MimeTypeUtils.APPLICATION_JSON_VALUE)
   public ReadResourceResult getSchemaResource(ReadResourceRequest request, String collection) {
     try {
       return McpResults.jsonResource(
@@ -210,7 +242,7 @@ public class SchemaService {
     } catch (IllegalArgumentException | IllegalStateException _) {
       // SolrCalls' translation of a failed request; SolrCalls has already logged the cause.
       throw ResourceErrors.internalError(SCHEMA_RESOURCE_ERROR);
-    } catch (Exception e) {
+    } catch (RuntimeException e) {
       // Fixed text only: Solr and SolrJ failure text can carry internal host names,
       // URLs and paths. The log is the sole record of the cause.
       logger.error("Failed to get schema for collection: {}", collection, e);
@@ -267,12 +299,6 @@ public class SchemaService {
    * collection, Solr's reason for a refused request, or a fixed text when Solr denied access or
    * could not be reached.
    *
-   * <p><strong>Performance Considerations:</strong>
-   *
-   * <p>Schema information is typically cached by Solr and retrieval is generally fast. However, for
-   * applications that frequently access schema information, consider implementing client-side
-   * caching to reduce network overhead.
-   *
    * @param collection the name of the Solr collection to retrieve schema information for
    * @return the schema, with the properties the contract names
    * @throws IllegalArgumentException if the collection does not exist or Solr refused the request
@@ -280,7 +306,7 @@ public class SchemaService {
    * @see CollectionSchema
    * @see SchemaRequest
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpTool(
       name = "get-schema",
       annotations = @McpTool.McpAnnotations(readOnlyHint = true),
@@ -292,7 +318,9 @@ public class SchemaService {
           type in fieldTypes. \
           Use this before add-fields or add-field-types to see what is already defined. \
           It does not say which fields hold data or which dynamic fields are in use; to \
-          choose fields for search, call list-fields instead.""",
+          choose fields for search, call list-fields instead. Returns name, version, \
+          uniqueKey (the document id field), fieldTypes, fields, dynamicFields and \
+          copyFields.""",
       generateOutputSchema = true)
   public CollectionSchema getSchema(String collection) {
     return CollectionSchema.fromSolr(
@@ -314,13 +342,13 @@ public class SchemaService {
    *     exist, or an internal error with {@link #FIELDS_RESOURCE_ERROR} if the fields cannot be
    *     listed or serialized
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpResource(
-      uri = "solr://{collection}/fields",
+      uri = ResourceUris.COLLECTION_FIELDS,
       name = "solr-collection-fields",
       description =
           "The fields that hold data in a Solr collection, with their types, flags and document counts",
-      mimeType = "application/json")
+      mimeType = MimeTypeUtils.APPLICATION_JSON_VALUE)
   public ReadResourceResult getFieldsResource(ReadResourceRequest request, String collection) {
     try {
       return McpResults.jsonResource(
@@ -330,7 +358,7 @@ public class SchemaService {
     } catch (IllegalArgumentException | IllegalStateException _) {
       // SolrCalls' translation of a failed request; SolrCalls has already logged the cause.
       throw ResourceErrors.internalError(FIELDS_RESOURCE_ERROR);
-    } catch (Exception e) {
+    } catch (RuntimeException e) {
       // Fixed text only, for the same reason as getSchemaResource.
       logger.error("Failed to list fields for collection: {}", collection, e);
       throw ResourceErrors.internalError(FIELDS_RESOURCE_ERROR);
@@ -360,7 +388,7 @@ public class SchemaService {
    * @throws IllegalStateException if Solr failed or could not be reached
    * @see SolrCalls
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpTool(
       name = "list-fields",
       annotations = @McpTool.McpAnnotations(readOnlyHint = true),
@@ -377,7 +405,7 @@ public class SchemaService {
           their docs is 0: that means not counted, not empty. Before Solr 9.11 and 10.1, a collection with more than one shard lists the \
           fields and counts of one shard only.""")
   public List<IndexedField> listFields(
-      @McpToolParam(description = "Solr collection name") String collection) {
+      @McpToolParam(description = COLLECTION_PARAM_DESCRIPTION) String collection) {
     requireCollection(collection);
 
     LukeRequest lukeRequest = new LukeRequest();
@@ -402,7 +430,7 @@ public class SchemaService {
    * @throws IllegalStateException if Solr failed or could not be reached
    * @see SolrCalls
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.ADMIN)
   @McpTool(
       name = "add-fields",
       annotations = @McpTool.McpAnnotations(destructiveHint = false),
@@ -410,6 +438,8 @@ public class SchemaService {
           """
           Add one or more fields to a Solr collection schema. \
           Call get-schema first to inspect existing field configuration before adding. \
+          A collection that shares its configset with others (configName in \
+          get-cluster-status) shares its schema, so the field is added to all of them. \
           Each field has the shape get-schema reports: required 'name' and 'type', plus \
           optional booleans such as 'stored', 'indexed', 'docValues', 'multiValued', \
           'required' and 'omitNorms', and an optional 'default'. A property left out is \
@@ -418,27 +448,24 @@ public class SchemaService {
           Use 'strings' (not 'string') for multi-valued string fields. \
           Note: this only adds new fields; existing fields cannot be modified. \
           Solr's Schema API is transactional — if any command in the batch fails, \
-          none are applied. On failure, fix the invalid field(s) and retry the whole batch.""",
+          none are applied. On failure, fix the invalid field(s) and retry the whole batch. \
+          Use it before indexing when a field needs a type Solr would not guess from the \
+          data, such as a string to facet on or a date to sort by. Returns collection and \
+          addedNames, the names of the added fields in input order.""",
       generateOutputSchema = true)
   public SchemaUpdateResult addFields(
-      @McpToolParam(description = "Solr collection name") String collection,
+      @McpToolParam(description = COLLECTION_PARAM_DESCRIPTION) String collection,
       @McpToolParam(description = "The fields to add, in the shape get-schema reports")
           List<CollectionSchema.Field> fields) {
     requireCollection(collection);
     requireNonEmpty(fields, "fields");
-
-    List<String> names = new ArrayList<>(fields.size());
-    List<SchemaRequest.Update> updates = new ArrayList<>(fields.size());
-    for (CollectionSchema.Field field : fields) {
-      names.add(requireName(field.name(), "field"));
-      updates.add(new SchemaRequest.AddField(field.toSolr()));
-    }
-
-    SolrCalls.call(
+    return applySchemaUpdates(
+        collection,
         ADD_FIELDS_FAILED,
-        SolrCalls.collectionNotFound(collection),
-        () -> new SchemaRequest.MultiUpdate(updates).process(solrClient, collection));
-    return new SchemaUpdateResult(collection, names);
+        fields,
+        "field",
+        CollectionSchema.Field::name,
+        field -> new SchemaRequest.AddField(field.toSolr()));
   }
 
   /**
@@ -452,7 +479,7 @@ public class SchemaService {
    * @throws IllegalStateException if Solr failed or could not be reached
    * @see SolrCalls
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.ADMIN)
   @McpTool(
       name = "add-field-types",
       annotations = @McpTool.McpAnnotations(destructiveHint = false),
@@ -475,24 +502,53 @@ public class SchemaService {
           (3) autocomplete: className=solr.TextField with separate indexAnalyzer using EdgeNGramFilterFactory \
           and queryAnalyzer without it. \
           After adding a type, use add-fields to create fields of that type. \
-          Solr's Schema API is transactional — if any command in the batch fails, none are applied.""",
+          Use it when no existing field type in get-schema fits the analysis a field needs. \
+          Solr's Schema API is transactional — if any command in the batch fails, none are applied. \
+          Returns collection and addedNames, the names of the added field types in input order.""",
       generateOutputSchema = true)
   public SchemaUpdateResult addFieldTypes(
-      @McpToolParam(description = "Solr collection name") String collection,
+      @McpToolParam(description = COLLECTION_PARAM_DESCRIPTION) String collection,
       @McpToolParam(description = "The field types to add, in the shape get-schema reports")
           List<CollectionSchema.FieldType> fieldTypes) {
     requireCollection(collection);
     requireNonEmpty(fieldTypes, "fieldTypes");
-
-    List<String> names = new ArrayList<>(fieldTypes.size());
-    List<SchemaRequest.Update> updates = new ArrayList<>(fieldTypes.size());
-    for (CollectionSchema.FieldType fieldType : fieldTypes) {
-      names.add(requireName(fieldType.name(), "field type"));
-      updates.add(new SchemaRequest.AddFieldType(toFieldTypeDefinition(fieldType)));
-    }
-
-    SolrCalls.call(
+    return applySchemaUpdates(
+        collection,
         ADD_FIELD_TYPES_FAILED,
+        fieldTypes,
+        "field type",
+        CollectionSchema.FieldType::name,
+        fieldType -> new SchemaRequest.AddFieldType(toFieldTypeDefinition(fieldType)));
+  }
+
+  /**
+   * Sends one update per definition as a single {@link SchemaRequest.MultiUpdate}, which Solr
+   * applies all-or-nothing. Every name is checked before anything is sent.
+   *
+   * @param collection target collection
+   * @param operation leads the error text if Solr rejects the batch
+   * @param definitions the caller-supplied definitions
+   * @param kind human-readable noun for the blank-name error
+   * @param nameOf reads a definition's name
+   * @param toUpdate builds the Schema API command for one definition
+   * @param <T> the definition type
+   * @return the collection and the names of the definitions applied
+   */
+  private <T> SchemaUpdateResult applySchemaUpdates(
+      String collection,
+      String operation,
+      List<T> definitions,
+      String kind,
+      Function<T, String> nameOf,
+      Function<T, SchemaRequest.Update> toUpdate) {
+    List<String> names = new ArrayList<>(definitions.size());
+    List<SchemaRequest.Update> updates = new ArrayList<>(definitions.size());
+    for (T definition : definitions) {
+      names.add(requireName(nameOf.apply(definition), kind));
+      updates.add(toUpdate.apply(definition));
+    }
+    SolrCalls.call(
+        operation,
         SolrCalls.collectionNotFound(collection),
         () -> new SchemaRequest.MultiUpdate(updates).process(solrClient, collection));
     return new SchemaUpdateResult(collection, names);
@@ -562,16 +618,19 @@ public class SchemaService {
    * @param collection target Solr collection name
    * @return the prompt text instructing the model how to inspect the schema
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpPrompt(
-      name = PromptNames.VIEW_SCHEMA,
+      name = VIEW_SCHEMA_PROMPT,
       title = "View a Solr collection schema",
-      description = PromptNames.VIEW_SCHEMA_DESCRIPTION)
+      description = VIEW_SCHEMA_PROMPT_DESCRIPTION)
   public GetPromptResult viewSchemaPrompt(
-      @McpArg(name = "collection", description = "Target Solr collection name", required = true)
+      @McpArg(
+              name = PromptArguments.COLLECTION,
+              description = PromptArguments.COLLECTION_DESCRIPTION,
+              required = true)
           String collection) {
     return McpResults.prompt(
-        PromptNames.VIEW_SCHEMA_DESCRIPTION,
+        VIEW_SCHEMA_PROMPT_DESCRIPTION,
         Role.USER,
         """
 				You are inspecting the schema of Solr collection `%s`. This prompt is read-only; do not
@@ -625,13 +684,16 @@ public class SchemaService {
    *     null} or blank
    * @return the prompt text instructing the model how to design the schema
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpPrompt(
-      name = PromptNames.DESIGN_SCHEMA,
+      name = DESIGN_SCHEMA_PROMPT,
       title = "Design a Solr schema for a dataset",
-      description = PromptNames.DESIGN_SCHEMA_DESCRIPTION)
+      description = DESIGN_SCHEMA_PROMPT_DESCRIPTION)
   public GetPromptResult designSchemaPrompt(
-      @McpArg(name = "collection", description = "Target Solr collection name", required = true)
+      @McpArg(
+              name = PromptArguments.COLLECTION,
+              description = PromptArguments.COLLECTION_DESCRIPTION,
+              required = true)
           String collection,
       @McpArg(
               name = "datasetDescription",
@@ -645,12 +707,14 @@ public class SchemaService {
               required = false)
           @Nullable String sampleDocument) {
     String sampleSection =
-        optionalCodeBlock(
-            sampleDocument,
-            "A sample document was provided. Use it as ground truth for field names and value\n     shapes:",
-            "No sample document was provided; ask the user for one if the dataset description leaves field types ambiguous.");
+        sampleDocument == null || sampleDocument.isBlank()
+            ? "   - No sample document was provided; ask the user for one if the dataset description leaves field types ambiguous."
+            : "   - A sample document was provided. Use it as ground truth for field names and value\n"
+                + "     shapes:\n\n     ```\n"
+                + sampleDocument.strip().indent(5)
+                + "     ```";
     return McpResults.prompt(
-        PromptNames.DESIGN_SCHEMA_DESCRIPTION,
+        DESIGN_SCHEMA_PROMPT_DESCRIPTION,
         Role.USER,
         """
 				You are designing a Solr schema for collection `%s`. Dataset:
