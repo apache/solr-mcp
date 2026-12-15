@@ -16,7 +16,8 @@
  */
 /**
  * Helpers for working with SolrJ client types, such as reading typed values out of a {@link
- * org.apache.solr.common.util.NamedList} response.
+ * org.apache.solr.common.util.NamedList} response, or passing around a call to Solr that may fail
+ * with SolrJ's checked exceptions.
  */
 @NullMarked
 package org.apache.solr.mcp.server.solrj;
