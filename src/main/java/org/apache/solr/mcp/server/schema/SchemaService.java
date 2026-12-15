@@ -348,10 +348,9 @@ public class SchemaService {
     LukeRequest lukeRequest = new LukeRequest();
     lukeRequest.setNumTerms(0);
     lukeRequest.setIncludeIndexFieldFlags(false);
-    // request(), not lukeRequest.process(): process() also builds SolrJ's typed LukeResponse,
-    // which casts each field's docs to Integer and fails on a distributed sum past 2^31 (a Long),
-    // and drops dynamicBase. Luke's JSON objects arrive as SimpleOrderedMap, a java.util.Map, so
-    // Jackson converts the fields section into the records directly.
+    // request(), not lukeRequest.process(): process() builds SolrJ's typed LukeResponse, whose
+    // FieldInfo drops dynamicBase. Luke's JSON objects arrive as SimpleOrderedMap, a java.util.Map,
+    // so Jackson converts the fields section into the records directly.
     NamedList<Object> response = solrClient.request(lukeRequest, collection);
     Object fields = response.get(LUKE_FIELDS_SECTION);
     return new FieldListing(
