@@ -36,10 +36,12 @@ import org.apache.solr.common.SolrException;
 import org.apache.solr.common.params.DisMaxParams;
 import org.apache.solr.common.params.FacetParams;
 import org.apache.solr.common.util.JsonTextWriter;
+import org.apache.solr.mcp.server.security.McpAuthorities;
 import org.apache.solr.mcp.server.solrj.SolrCalls.SolrCall;
 import org.apache.solr.mcp.server.util.McpResults;
 import org.apache.solr.mcp.server.util.PromptNames;
 import org.apache.solr.mcp.server.util.SolrCalls;
+import org.apache.solr.mcp.server.util.SolrQueries;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -298,7 +300,7 @@ public class SearchService {
    * @throws IllegalArgumentException if Solr refused the search, with Solr's reason and a hint
    * @throws IllegalStateException if Solr failed or could not be reached
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   public SearchResponse search(
       String collection,
       @Nullable String query,
@@ -344,7 +346,7 @@ public class SearchService {
    *     uniqueKey was read, or Solr failed, denied access, timed out or could not be reached
    * @see SolrCalls
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   // @formatter:off — keep this @McpTool wrapped like the others; the text block disguises the real
   // line length.
   @McpTool(
@@ -413,7 +415,7 @@ public class SearchService {
           @Nullable List<String> queryFields) {
 
     // query
-    final SolrQuery solrQuery = new SolrQuery("*:*");
+    final SolrQuery solrQuery = new SolrQuery(SolrQueries.MATCH_ALL);
     // Facet counts are a NamedList that Solr writes as a flat ["term", 5, ...] array by
     // default; map style writes it as an object, which JsonResponseParser reads as a NamedList.
     solrQuery.set(JsonTextWriter.JSON_NL_STYLE, JsonTextWriter.JSON_NL_MAP);
@@ -641,13 +643,16 @@ public class SearchService {
    * @param question the user's natural-language search question or information need
    * @return the prompt text instructing the model how to run the search
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpPrompt(
       name = PromptNames.SEARCH_COLLECTION,
       title = "Search a Solr collection from a natural-language question",
       description = PromptNames.SEARCH_COLLECTION_DESCRIPTION)
   public GetPromptResult searchCollectionPrompt(
-      @McpArg(name = "collection", description = "Target Solr collection name", required = true)
+      @McpArg(
+              name = PromptNames.COLLECTION_ARG,
+              description = PromptNames.COLLECTION_ARG_DESCRIPTION,
+              required = true)
           String collection,
       @McpArg(
               name = "question",

@@ -17,7 +17,10 @@
 package org.apache.solr.mcp.server.indexing;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
+import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -89,22 +92,86 @@ public record IndexingResult(
   }
 
   /**
-   * The input format of an indexing call.
+   * The input format of an indexing call, and the tool and payload parameter the {@code index-data}
+   * prompt names for it.
    *
    * <p>The constants are lowercase because their names are the JSON values. Jackson writes an enum
    * by its name, and Spring AI's output-schema generator lists the constants by their Java names,
    * so lowercase names keep the serialized value and the published schema the same without extra
-   * annotations.
+   * annotations. The tool names are the constants the {@code @McpTool} annotations use, so renaming
+   * a tool cannot leave the prompt pointing at a tool that no longer exists.
    */
   @SuppressWarnings("java:S115")
   public enum Format {
     /** A JSON array of objects, indexed on the document path. */
-    json,
+    json(
+        IndexingService.INDEX_JSON_TOOL,
+        "documents",
+        "the documents as a JSON array of objects, not as a string"),
     /** CSV text, streamed to Solr's CSV update handler on the content-stream path. */
-    csv,
+    csv(IndexingService.INDEX_CSV_TOOL, "csv", "the CSV text"),
     /** A Solr update XML {@code <add>} block, streamed to Solr on the content-stream path. */
-    xml,
+    xml(IndexingService.INDEX_XML_TOOL, "xml", "the XML text"),
     /** Markdown documents, indexed on the document path. */
-    markdown
+    markdown(
+        IndexingService.INDEX_MARKDOWN_TOOL,
+        "documents",
+        "the markdown documents, one string per document, each optionally starting with YAML front matter");
+
+    /** Alias {@link #parse} accepts for {@link #markdown}. */
+    private static final String MARKDOWN_ALIAS = "md";
+
+    private final String toolName;
+    private final String paramName;
+    private final String payload;
+
+    /**
+     * @param toolName the MCP tool that indexes this format
+     * @param paramName the tool's payload parameter name, which is the Java parameter name the MCP
+     *     input schema is generated from
+     * @param payload prose describing what to pass for {@code paramName}
+     */
+    Format(String toolName, String paramName, String payload) {
+      this.toolName = toolName;
+      this.paramName = paramName;
+      this.payload = payload;
+    }
+
+    String toolName() {
+      return toolName;
+    }
+
+    String paramName() {
+      return paramName;
+    }
+
+    String payload() {
+      return payload;
+    }
+
+    /**
+     * Resolves a format keyword, ignoring case and surrounding whitespace; {@code md} is {@link
+     * #markdown}.
+     *
+     * @param format the keyword the caller passed
+     * @return the format
+     * @throws IllegalArgumentException if {@code format} names no supported format
+     */
+    static Format parse(String format) {
+      String normalized = format.trim().toLowerCase(Locale.ROOT);
+      String keyword = MARKDOWN_ALIAS.equals(normalized) ? markdown.name() : normalized;
+      return Arrays.stream(values())
+          .filter(candidate -> candidate.name().equals(keyword))
+          .findFirst()
+          .orElseThrow(
+              () ->
+                  new IllegalArgumentException(
+                      "format must be one of "
+                          + Arrays.stream(values())
+                              .map(Format::name)
+                              .collect(Collectors.joining("/"))
+                          + ", got: "
+                          + format));
+    }
   }
 }

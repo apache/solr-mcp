@@ -22,7 +22,6 @@ import io.modelcontextprotocol.spec.McpSchema.Role;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
@@ -37,6 +36,7 @@ import org.apache.solr.common.SolrInputDocument;
 import org.apache.solr.common.util.ContentStreamBase;
 import org.apache.solr.mcp.server.indexing.IndexingResult.Format;
 import org.apache.solr.mcp.server.indexing.documentcreator.IndexingDocumentCreator;
+import org.apache.solr.mcp.server.security.McpAuthorities;
 import org.apache.solr.mcp.server.util.McpResults;
 import org.apache.solr.mcp.server.util.PromptNames;
 import org.apache.solr.mcp.server.util.PromptText;
@@ -125,6 +125,9 @@ import org.springframework.stereotype.Service;
 @Observed
 public class IndexingService {
 
+  /** The description of the {@code collection} parameter of every indexing tool. */
+  private static final String COLLECTION_PARAM_DESCRIPTION = "Solr collection to index into";
+
   private static final Logger logger = LoggerFactory.getLogger(IndexingService.class);
 
   /** Solr's update handler, which reads CSV and update XML by their content type. */
@@ -153,6 +156,18 @@ public class IndexingService {
 
   /** Leads the error text of a failed indexing tool. */
   static final String INDEXING_FAILED = "Indexing failed";
+
+  /** MCP tool name of {@link #indexJsonDocuments}; {@link Format#json} names it too. */
+  static final String INDEX_JSON_TOOL = "index-json-documents";
+
+  /** MCP tool name of {@link #indexCsvDocuments}; {@link Format#csv} names it too. */
+  static final String INDEX_CSV_TOOL = "index-csv-documents";
+
+  /** MCP tool name of {@link #indexXmlDocuments}; {@link Format#xml} names it too. */
+  static final String INDEX_XML_TOOL = "index-xml-documents";
+
+  /** MCP tool name of {@link #indexMarkdownDocuments}; {@link Format#markdown} names it too. */
+  static final String INDEX_MARKDOWN_TOOL = "index-markdown-documents";
 
   /** SolrJ client for communicating with Solr server */
   private final SolrClient solrClient;
@@ -222,9 +237,9 @@ public class IndexingService {
    * @see IndexingDocumentCreator#createSchemalessDocumentsFromJson(List)
    * @see #indexDocuments(String, List)
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.WRITE)
   @McpTool(
-      name = "index-json-documents",
+      name = INDEX_JSON_TOOL,
       annotations = @McpTool.McpAnnotations(idempotentHint = true),
       description =
           "Index documents passed as a JSON array of objects into Solr collection; one object"
@@ -233,7 +248,7 @@ public class IndexingService {
               + DOCUMENT_PATH_RESULT_DESCRIPTION,
       generateOutputSchema = true)
   public IndexingResult indexJsonDocuments(
-      @McpToolParam(description = "Solr collection to index into") String collection,
+      @McpToolParam(description = COLLECTION_PARAM_DESCRIPTION) String collection,
       @McpToolParam(description = "Documents to index: a JSON array with one object per document")
           List<Map<String, Object>> documents) {
     List<SolrInputDocument> schemalessDocuments =
@@ -255,9 +270,9 @@ public class IndexingService {
    * @throws IllegalStateException if Solr failed or could not be reached
    * @see SolrCalls
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.WRITE)
   @McpTool(
-      name = "index-csv-documents",
+      name = INDEX_CSV_TOOL,
       annotations = @McpTool.McpAnnotations(idempotentHint = true),
       description =
           """
@@ -267,7 +282,7 @@ public class IndexingService {
           payload as a whole and reports no document count""",
       generateOutputSchema = true)
   public IndexingResult indexCsvDocuments(
-      @McpToolParam(description = "Solr collection to index into") String collection,
+      @McpToolParam(description = COLLECTION_PARAM_DESCRIPTION) String collection,
       @McpToolParam(description = "CSV string containing documents to index") String csv) {
     ContentStreamUpdateRequest request = new ContentStreamUpdateRequest(UPDATE_PATH);
     request.setParam("header", "true");
@@ -290,9 +305,9 @@ public class IndexingService {
    * @throws IllegalStateException if Solr failed or could not be reached
    * @see SolrCalls
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.WRITE)
   @McpTool(
-      name = "index-xml-documents",
+      name = INDEX_XML_TOOL,
       annotations = @McpTool.McpAnnotations(idempotentHint = true),
       description =
           """
@@ -303,7 +318,7 @@ public class IndexingService {
           reports no document count""",
       generateOutputSchema = true)
   public IndexingResult indexXmlDocuments(
-      @McpToolParam(description = "Solr collection to index into") String collection,
+      @McpToolParam(description = COLLECTION_PARAM_DESCRIPTION) String collection,
       @McpToolParam(description = "Solr update XML: an <add> block of <doc> elements") String xml) {
     SolrUpdateXml.requireAddBlock(xml);
     ContentStreamUpdateRequest request = new ContentStreamUpdateRequest(UPDATE_PATH);
@@ -380,9 +395,9 @@ public class IndexingService {
    * @see IndexingDocumentCreator#createSchemalessDocumentsFromMarkdown(String)
    * @see #indexDocuments(String, List)
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.WRITE)
   @McpTool(
-      name = "index-markdown-documents",
+      name = INDEX_MARKDOWN_TOOL,
       annotations = @McpTool.McpAnnotations(idempotentHint = true),
       description =
           "Index markdown documents into Solr collection, one array element per document, extracting front matter, title, headings, and body text from each. "
@@ -392,7 +407,7 @@ public class IndexingService {
               + DOCUMENT_PATH_RESULT_DESCRIPTION,
       generateOutputSchema = true)
   public IndexingResult indexMarkdownDocuments(
-      @McpToolParam(description = "Solr collection to index into") String collection,
+      @McpToolParam(description = COLLECTION_PARAM_DESCRIPTION) String collection,
       @McpToolParam(
               description =
                   "Markdown documents to index, one string per document, each optionally starting with YAML front matter")
@@ -502,57 +517,26 @@ public class IndexingService {
   }
 
   /**
-   * Maps an input-format keyword to the canonical format name, the MCP tool, and the payload
-   * parameter for that format.
-   *
-   * @param format canonical format name, so the prompt reads "markdown" even when the caller passed
-   *     the {@code md} alias
-   * @param name the MCP tool that indexes this format
-   * @param paramName the tool's payload parameter name
-   * @param payload prose describing what to pass for {@code paramName}
-   */
-  private record IndexTool(String format, String name, String paramName, String payload) {}
-
-  private static IndexTool resolveIndexTool(String format) {
-    String normalized = format.trim().toLowerCase(Locale.ROOT);
-    return switch (normalized) {
-      case "json" ->
-          new IndexTool(
-              "json",
-              "index-json-documents",
-              "documents",
-              "the documents as a JSON array of objects, not as a string");
-      case "csv" -> new IndexTool("csv", "index-csv-documents", "csv", "the CSV text");
-      case "xml" -> new IndexTool("xml", "index-xml-documents", "xml", "the XML text");
-      case "markdown", "md" ->
-          new IndexTool(
-              "markdown",
-              "index-markdown-documents",
-              "documents",
-              "the markdown documents, one string per document, each optionally starting with YAML front matter");
-      default ->
-          throw new IllegalArgumentException(
-              "format must be one of json/csv/xml/markdown, got: " + format);
-    };
-  }
-
-  /**
    * MCP prompt that guides the client through indexing documents: verify the target schema, pick
    * the right indexing tool for the input format, and confirm the result.
    *
    * @param collection target Solr collection name
-   * @param format document format; one of {@code json}, {@code csv}, or {@code xml}
+   * @param format document format; one of {@code json}, {@code csv}, {@code xml}, or {@code
+   *     markdown} (alias {@code md})
    * @param sample optional small sample of the input document(s) to ground field-shape decisions;
    *     may be {@code null} or blank
    * @return the prompt text instructing the model how to index the documents
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpPrompt(
       name = PromptNames.INDEX_DATA,
       title = "Index documents into a Solr collection",
       description = PromptNames.INDEX_DATA_DESCRIPTION)
   public GetPromptResult indexDataPrompt(
-      @McpArg(name = "collection", description = "Target Solr collection name", required = true)
+      @McpArg(
+              name = PromptNames.COLLECTION_ARG,
+              description = PromptNames.COLLECTION_ARG_DESCRIPTION,
+              required = true)
           String collection,
       @McpArg(
               name = "format",
@@ -565,7 +549,7 @@ public class IndexingService {
                   "Optional small sample of the input document(s) to ground field-shape decisions",
               required = false)
           @Nullable String sample) {
-    IndexTool indexTool = resolveIndexTool(format);
+    Format indexFormat = Format.parse(format);
     String sampleSection =
         PromptText.optionalCodeBlock(
             sample,
@@ -609,14 +593,14 @@ public class IndexingService {
 				searching it.
 				"""
             .formatted(
-                indexTool.format(),
+                indexFormat.name(),
                 collection,
                 collection,
                 sampleSection,
-                indexTool.name(),
+                indexFormat.toolName(),
                 collection,
-                indexTool.paramName(),
-                indexTool.payload(),
+                indexFormat.paramName(),
+                indexFormat.payload(),
                 collection));
   }
 }
