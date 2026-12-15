@@ -25,6 +25,7 @@ import java.util.TreeMap;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.response.CollectionAdminResponse;
+import org.apache.solr.mcp.server.security.McpAuthorities;
 import org.apache.solr.mcp.server.util.SolrCalls;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
@@ -86,7 +87,7 @@ public class AliasService {
    * @throws IllegalStateException if Solr failed or could not be reached, as {@link SolrCalls}
    *     reports it
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpTool(
       name = "list-aliases",
       annotations = @McpTool.McpAnnotations(readOnlyHint = true),
@@ -137,7 +138,7 @@ public class AliasService {
    * @throws IllegalStateException if Solr failed or could not be reached
    * @see SolrCalls
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.ADMIN)
   @McpTool(
       name = "create-alias",
       annotations = @McpTool.McpAnnotations(idempotentHint = true),
@@ -151,9 +152,7 @@ public class AliasService {
       @McpToolParam(description = "Names of the collections the alias should point to")
           List<String> collections) {
 
-    if (name.isBlank()) {
-      throw new IllegalArgumentException(BLANK_ALIAS_NAME_ERROR);
-    }
+    requireAliasName(name);
     if (collections.isEmpty() || collections.stream().anyMatch(String::isBlank)) {
       throw new IllegalArgumentException(BLANK_COLLECTIONS_ERROR);
     }
@@ -184,7 +183,7 @@ public class AliasService {
    * @throws IllegalStateException if Solr failed or could not be reached
    * @see SolrCalls
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.ADMIN)
   @McpTool(
       name = "delete-alias",
       annotations = @McpTool.McpAnnotations(destructiveHint = true),
@@ -193,9 +192,7 @@ public class AliasService {
   public AliasDeletion deleteAlias(
       @McpToolParam(description = "Name of the alias to delete") String name) {
 
-    if (name.isBlank()) {
-      throw new IllegalArgumentException(BLANK_ALIAS_NAME_ERROR);
-    }
+    requireAliasName(name);
     if (findAlias(name, DELETE_ALIAS_FAILED).isEmpty()) {
       throw new IllegalArgumentException("Alias '" + name + "' does not exist");
     }
@@ -205,6 +202,12 @@ public class AliasService {
         SolrCalls.ADMIN_API_NOT_FOUND,
         () -> CollectionAdminRequest.deleteAlias(name).process(solrClient));
     return new AliasDeletion(name);
+  }
+
+  private static void requireAliasName(String name) {
+    if (name.isBlank()) {
+      throw new IllegalArgumentException(BLANK_ALIAS_NAME_ERROR);
+    }
   }
 
   private Optional<Alias> findAlias(String name, String operation) {

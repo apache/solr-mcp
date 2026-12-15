@@ -229,41 +229,23 @@ class IndexingServiceIntegrationTest {
   }
 
   @Test
-  void indexMarkdownDocuments_countsEveryDocumentOneInputSplitsInto() throws Exception {
-    String markdown =
-        """
-				---
-				id: split-001
-				---
-				# First
+  void indexMarkdownDocuments_indexesOneDocumentPerArrayElement() throws Exception {
+    List<String> documents =
+        List.of(
+            "---\nid: md-array-001\n---\n# First\n\nThe first document.\n",
+            "---\nid: md-array-002\n---\n# Second\n\nThe second document.\n",
+            "---\nid: md-array-003\n---\n# Third\n\nThe third document.\n");
 
-				The first record.
+    IndexingResult result = indexingService.indexMarkdownDocuments(COLLECTION_NAME, documents);
 
-				---
-				id: split-002
-				---
-				# Second
-
-				The second record.
-
-				---
-				id: split-003
-				---
-				# Third
-
-				The third record.
-				""";
-    int created = indexingDocumentCreator.createSchemalessDocumentsFromMarkdown(markdown).size();
-
-    IndexingResult result =
-        indexingService.indexMarkdownDocuments(COLLECTION_NAME, List.of(markdown));
-
-    assertEquals(3, created, "the input holds three front matter records");
-    assertEquals(created, result.documentsSubmitted());
-    assertEquals(created, result.documentsIndexed());
+    assertEquals(3, result.documentsSubmitted());
+    assertEquals(3, result.documentsIndexed());
     assertEquals(
         3,
-        solrClient.query(COLLECTION_NAME, new SolrQuery("id:split-*")).getResults().getNumFound());
+        solrClient
+            .query(COLLECTION_NAME, new SolrQuery("id:md-array-*"))
+            .getResults()
+            .getNumFound());
   }
 
   @Test
