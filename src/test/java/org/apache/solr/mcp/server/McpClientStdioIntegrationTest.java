@@ -48,7 +48,7 @@ class McpClientStdioIntegrationTest extends McpClientIntegrationTestBase {
     String jarPath = "build/libs/" + BuildInfoReader.getJarFileName();
 
     var params =
-        ServerParameters.builder("java")
+        ServerParameters.builder(CurrentJvm.javaExecutable())
             .args("-jar", jarPath)
             .addEnvVar("SOLR_URL", solrUrl)
             .addEnvVar("SPRING_DOCKER_COMPOSE_ENABLED", "false")

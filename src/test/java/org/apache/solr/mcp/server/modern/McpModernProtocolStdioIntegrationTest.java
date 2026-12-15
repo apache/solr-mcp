@@ -34,6 +34,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.apache.solr.mcp.server.BuildInfoReader;
+import org.apache.solr.mcp.server.CurrentJvm;
 import org.apache.solr.mcp.server.SolrContainer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -75,7 +76,10 @@ class McpModernProtocolStdioIntegrationTest {
   void start() throws Exception {
     String solrUrl = "http://" + SOLR.getHost() + ":" + SOLR.getMappedPort(8983) + "/solr/";
     ProcessBuilder builder =
-        new ProcessBuilder("java", "-jar", "build/libs/" + BuildInfoReader.getJarFileName())
+        new ProcessBuilder(
+                CurrentJvm.javaExecutable(),
+                "-jar",
+                "build/libs/" + BuildInfoReader.getJarFileName())
             .redirectError(ProcessBuilder.Redirect.DISCARD);
     builder.environment().put("SOLR_URL", solrUrl);
     builder.environment().put("MCP_PROTOCOL", "modern");
