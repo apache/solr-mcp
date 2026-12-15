@@ -279,6 +279,14 @@ tasks.withType<Test>().configureEach {
     }
 }
 
+// Three test tasks filter the same test classes by JUnit tag:
+//
+//   test             unit + integration   ./gradlew build (build -> check -> test)
+//   unitTest         unit only            CI "unit-tests" job (ci.yml)
+//   integrationTest  integration only     CI "integration-tests" and "solr-compatibility" jobs
+//
+// Only `test` is wired into the lifecycle, so `./gradlew build` runs every test once.
+// unitTest and integrationTest run only when named, which CI does in separate jobs.
 val unitTest =
     tasks.register<Test>("unitTest") {
         description = "Runs unit tests only (no Testcontainers)"
@@ -324,7 +332,8 @@ tasks.jacocoTestReport {
     // Report on whichever of the three finalizing test tasks ran. executionData(task) only
     // orders the report after it (mustRunAfter) and skips a missing .exec file; the
     // dependsOn(test) this replaces made the unitTest and integrationTest finalizers pull in
-    // the full `test` task, so `./gradlew unitTest` ran every test.
+    // the full `test` task, so `./gradlew unitTest` ran every test. Under `./gradlew build`
+    // the report reads test.exec, which covers both unit and integration tests.
     executionData(tasks.test.get(), unitTest.get(), integrationTest.get())
     reports {
         xml.required.set(true)
