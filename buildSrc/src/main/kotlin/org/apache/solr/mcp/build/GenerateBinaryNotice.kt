@@ -46,9 +46,12 @@ abstract class GenerateBinaryNotice : DefaultTask() {
     /**
      * The bundled dependency jars to scan for `META-INF/NOTICE` entries. `@InputFiles`
      * marks the whole collection a file input, so the task re-runs when the set of jars
-     * (or their contents) changes.
+     * (or their contents) changes. Only contents matter (`PathSensitivity.NONE`): the jar
+     * names are already an input through [coordinateByJarName], and without an explicit
+     * sensitivity Gradle would key on each jar's absolute path in the Gradle cache.
      */
     @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
     abstract val jars: ConfigurableFileCollection
 
     /**
