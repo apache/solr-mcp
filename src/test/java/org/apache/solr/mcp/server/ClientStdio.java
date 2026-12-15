@@ -29,7 +29,8 @@ public class ClientStdio {
 
     String jarName = "build/libs/" + BuildInfoReader.getJarFileName();
 
-    var stdioParams = ServerParameters.builder("java").args("-jar", jarName).build();
+    var stdioParams =
+        ServerParameters.builder(CurrentJvm.javaExecutable()).args("-jar", jarName).build();
 
     var transport =
         new StdioClientTransport(
