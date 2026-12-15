@@ -51,6 +51,7 @@ import org.apache.solr.mcp.server.collection.CollectionMetrics.HandlerInfo;
 import org.apache.solr.mcp.server.collection.CollectionMetrics.HandlerStats;
 import org.apache.solr.mcp.server.collection.CollectionMetrics.IndexStats;
 import org.apache.solr.mcp.server.config.SolrConfigurationProperties;
+import org.apache.solr.mcp.server.security.McpAuthorities;
 import org.apache.solr.mcp.server.util.McpResults;
 import org.apache.solr.mcp.server.util.PromptNames;
 import org.apache.solr.mcp.server.util.ResourceErrors;
@@ -340,7 +341,7 @@ public class CollectionService {
    * @throws io.modelcontextprotocol.spec.McpError an internal error with {@link
    *     #COLLECTIONS_RESOURCE_ERROR} if the collections cannot be listed or serialized
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpResource(
       uri = "solr://collections",
       name = "solr-collections",
@@ -376,7 +377,7 @@ public class CollectionService {
    *     CompleteRequest.CompleteArgument#name() name} must be {@code collection}
    * @return up to {@link #MAX_COMPLETION_RESULTS} matching names, with the total match count
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpComplete(uri = "solr://{collection}/schema")
   public CompleteResult completeCollection(CompleteRequest.CompleteArgument argument) {
     if (!"collection".equals(argument.name())) {
@@ -405,7 +406,7 @@ public class CollectionService {
    * @param argument the partial value the client is completing
    * @return up to {@link #MAX_COMPLETION_RESULTS} matching names, with the total match count
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpComplete(uri = "solr://{collection}/fields")
   public CompleteResult completeFieldsResourceCollection(
       CompleteRequest.CompleteArgument argument) {
@@ -424,7 +425,7 @@ public class CollectionService {
    * @param argument the partial value the client is completing
    * @return up to {@link #MAX_COMPLETION_RESULTS} matching names, with the total match count
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpComplete(prompt = PromptNames.SEARCH_COLLECTION)
   public CompleteResult completeSearchCollectionPromptArg(
       CompleteRequest.CompleteArgument argument) {
@@ -437,7 +438,7 @@ public class CollectionService {
    * @param argument the partial value the client is completing
    * @return up to {@link #MAX_COMPLETION_RESULTS} matching names, with the total match count
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpComplete(prompt = PromptNames.INDEX_DATA)
   public CompleteResult completeIndexDataPromptArg(CompleteRequest.CompleteArgument argument) {
     return completeCollection(argument);
@@ -449,7 +450,7 @@ public class CollectionService {
    * @param argument the partial value the client is completing
    * @return up to {@link #MAX_COMPLETION_RESULTS} matching names, with the total match count
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpComplete(prompt = PromptNames.VIEW_SCHEMA)
   public CompleteResult completeViewSchemaPromptArg(CompleteRequest.CompleteArgument argument) {
     return completeCollection(argument);
@@ -461,7 +462,7 @@ public class CollectionService {
    * @param argument the partial value the client is completing
    * @return up to {@link #MAX_COMPLETION_RESULTS} matching names, with the total match count
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpComplete(prompt = PromptNames.DESIGN_SCHEMA)
   public CompleteResult completeDesignSchemaPromptArg(CompleteRequest.CompleteArgument argument) {
     return completeCollection(argument);
@@ -487,11 +488,14 @@ public class CollectionService {
    *     reports it
    * @see CollectionAdminRequest.List
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpTool(
       name = "list-collections",
       annotations = @McpTool.McpAnnotations(readOnlyHint = true),
-      description = "List solr collections")
+      description =
+          """
+          List the names of the collections in the cluster. For their shards, replicas and \
+          nodes use get-cluster-status; aliases are listed by list-aliases.""")
   public List<Collection> listCollections() {
     return collections(Level.WARN);
   }
@@ -560,7 +564,7 @@ public class CollectionService {
    * @see LukeRequest
    * @see #extractCollectionName(String)
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpTool(
       name = "get-collection-stats",
       annotations = @McpTool.McpAnnotations(readOnlyHint = true),
@@ -943,12 +947,16 @@ public class CollectionService {
    * @see HealthStatus
    * @see SolrPingResponse
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpTool(
       name = "check-health",
       annotations = @McpTool.McpAnnotations(readOnlyHint = true),
       generateOutputSchema = true,
-      description = "Check health of a Solr collection")
+      description =
+          """
+          Check that one collection answers queries: a ping plus its document count. It does not \
+          report replica state, so it can report healthy while a replica is down; use \
+          get-cluster-status for replicas and nodes.""")
   public HealthStatus checkHealth(
       @McpToolParam(description = "Solr collection") String collection) {
     String actualCollection = extractCollectionName(collection);
@@ -1004,7 +1012,7 @@ public class CollectionService {
    * @throws IllegalStateException if Solr failed or could not be reached
    * @see SolrCalls
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.ADMIN)
   @McpTool(
       name = "create-collection",
       annotations = @McpTool.McpAnnotations(destructiveHint = false),
@@ -1012,7 +1020,8 @@ public class CollectionService {
           """
           Create a new Solr collection. By default it gets its own copy of the _default configset, \
           so its schema is independent of other collections. Pass configSet only to share an existing \
-          configset. numShards and replicationFactor default to 1.""",
+          configset; call list-configsets to see the available configsets. numShards and \
+          replicationFactor default to 1.""",
       generateOutputSchema = true)
   public CollectionCreationResult createCollection(
       @McpToolParam(description = "Name of the collection to create") String name,
@@ -1059,7 +1068,7 @@ public class CollectionService {
    *
    * @return the prompt text instructing the model how to explore collections
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpPrompt(
       name = PromptNames.EXPLORE_COLLECTIONS,
       title = "Explore Solr collections",
@@ -1102,7 +1111,7 @@ public class CollectionService {
    *     or blank
    * @return the prompt text instructing the model how to set up the collection
    */
-  @PreAuthorize("isAuthenticated()")
+  @PreAuthorize(McpAuthorities.READ)
   @McpPrompt(
       name = PromptNames.SETUP_COLLECTION,
       title = "Set up a new Solr collection",
