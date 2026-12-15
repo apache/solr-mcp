@@ -166,7 +166,7 @@ class ConferenceEndToEndIntegrationTest {
     assertNotNull(metrics, "Metrics should not be null");
     assertNotNull(metrics.index(), "Index stats should not be null");
     assertEquals(
-        Integer.valueOf(TOTAL_SESSIONS),
+        Long.valueOf(TOTAL_SESSIONS),
         metrics.index().numDocs(),
         "Should report 116 indexed documents");
   }

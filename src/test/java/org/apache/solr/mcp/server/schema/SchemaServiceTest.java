@@ -517,7 +517,7 @@ class SchemaServiceTest {
 
   @Test
   void listFields_keepsADistributedDocCountPastIntegerMax() throws Exception {
-    // SolrJ's LukeResponse casts docs to Integer; a sum across shards can exceed it.
+    // Solr 9.11+ and 10.1+ sum docs across shards, so the count can exceed Integer.MAX_VALUE.
     NamedList<Object> title = new SimpleOrderedMap<>();
     title.add("type", "text_general");
     title.add("schema", "ITS---------------");

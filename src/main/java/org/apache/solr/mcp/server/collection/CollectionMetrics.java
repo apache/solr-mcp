@@ -41,7 +41,7 @@ public record CollectionMetrics(
    * @param segmentCount the number of index segments
    */
   @JsonInclude(JsonInclude.Include.NON_NULL)
-  public record IndexStats(@Nullable Integer numDocs, @Nullable Integer segmentCount) {}
+  public record IndexStats(@Nullable Long numDocs, @Nullable Integer segmentCount) {}
 
   /**
    * Statistics of the match-all probe query.
