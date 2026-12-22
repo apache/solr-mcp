@@ -124,7 +124,7 @@ docker run -p 8080:8080 --rm -e PROFILES=http \
 
 ### Package map (src/main/java/org/apache/solr/mcp/server/)
 
-Six service classes expose MCP tools via `@McpTool`. Prompts (`@McpPrompt`), resources
+Seven service classes expose MCP tools via `@McpTool`. Prompts (`@McpPrompt`), resources
 (`@McpResource`) and completions (`@McpComplete`) live on the same classes:
 
 - **SearchService** (`search/`) - `search`: full-text search with filtering, faceting, sorting, pagination

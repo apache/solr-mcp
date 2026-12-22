@@ -74,10 +74,7 @@ class McpClientIntegrationTest extends McpClientIntegrationTestBase {
               new CallToolRequest(
                   "index-url", Map.of("collection", collection, "url", showsJsonUrl(server))));
       assertNotError(indexed);
-      assertTrue(
-          extractText(indexed).startsWith("Solr accepted the JSON document"), extractText(indexed));
-      assertFalse(
-          extractText(indexed).contains("Stranger Things"), "payload leaked into the summary");
+      assertEquals(Map.of("collection", collection, "format", "json"), indexed.structuredContent());
       var searched =
           mcpClient.callTool(
               new CallToolRequest(

@@ -31,6 +31,8 @@ import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.SolrQuery;
 import org.apache.solr.mcp.server.TestcontainersConfiguration;
+import org.apache.solr.mcp.server.indexing.IndexingResult.Format;
+import org.apache.solr.mcp.server.util.SolrCalls;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
@@ -140,6 +142,11 @@ class UrlIndexingIntegrationTest {
                 "application/json",
                 "[{\"id\":\"n-1\",\"title\":\"One\",\"studio\":{\"name\":\"Acme\",\"country\":\"US\"}}]"
                     .getBytes(StandardCharsets.UTF_8)));
+    server.createContext(
+        "/malformed.json",
+        ex ->
+            respond(
+                ex, 200, "application/json", "[{\"id\": oops:}]".getBytes(StandardCharsets.UTF_8)));
     server.start();
     base = "http://127.0.0.1:" + server.getAddress().getPort();
   }
@@ -152,52 +159,68 @@ class UrlIndexingIntegrationTest {
   @Test
   void indexesJsonServedAsTextPlainByExtension() throws Exception {
     String collection = newCollection("json");
-    String summary = service.indexUrl(collection, base + "/shows.json", null);
-    assertTrue(summary.startsWith("Solr accepted the JSON document"), summary);
-    assertFalse(summary.contains("Stranger Things"), "payload leaked into the summary");
+    assertEquals(
+        streamed(collection, Format.json),
+        service.indexUrl(collection, base + "/shows.json", null));
     assertEquals(61, count(collection));
   }
 
   @Test
   void indexesCsvXmlAndMarkdown() throws Exception {
-    String csv = newCollection("csv");
     // CSV and XML go to Solr's own update handler, as with the inline tools, so
-    // the summary is Solr's acceptance rather than a count.
-    String csvSummary = service.indexUrl(csv, base + "/shows.csv", null);
-    assertTrue(csvSummary.contains("Solr accepted the CSV document"), csvSummary);
+    // the result carries no counts.
+    String csv = newCollection("csv");
+    assertEquals(streamed(csv, Format.csv), service.indexUrl(csv, base + "/shows.csv", null));
     assertEquals(50, count(csv));
 
     String xml = newCollection("xml");
-    String xmlSummary = service.indexUrl(xml, base + "/shows.xml", null);
-    assertTrue(xmlSummary.contains("Solr accepted the XML document"), xmlSummary);
+    assertEquals(streamed(xml, Format.xml), service.indexUrl(xml, base + "/shows.xml", null));
     assertEquals(40, count(xml));
 
-    String md = newCollection("md");
-    String mdSummary = service.indexUrl(md, base + "/shows.md", null);
-    assertTrue(mdSummary.contains("1 of 1"), mdSummary);
-    assertEquals(1, count(md));
+    String markdown = newCollection("md");
+    IndexingResult result = service.indexUrl(markdown, base + "/shows.md", null);
+    assertEquals(Format.markdown, result.format());
+    assertEquals(1, result.documentsSubmitted());
+    assertEquals(1, result.documentsIndexed());
+    assertEquals(1, count(markdown));
   }
 
   @Test
   void resolvesFormatFromExtensionBeforeQueryStringAndFromMediaTypeWithoutExtension()
       throws Exception {
     String byExtension = newCollection("query");
-    assertTrue(
-        service
-            .indexUrl(byExtension, base + "/export.csv?token=abc", null)
-            .contains("Solr accepted"));
+    assertEquals(
+        streamed(byExtension, Format.csv),
+        service.indexUrl(byExtension, base + "/export.csv?token=abc", null));
     assertEquals(30, count(byExtension));
 
     String byMediaType = newCollection("mediatype");
-    assertTrue(service.indexUrl(byMediaType, base + "/data", null).contains("Solr accepted"));
+    assertEquals(
+        streamed(byMediaType, Format.json), service.indexUrl(byMediaType, base + "/data", null));
     assertEquals(61, count(byMediaType));
   }
 
   @Test
   void followsARedirect() throws Exception {
     String collection = newCollection("redirect");
-    assertTrue(service.indexUrl(collection, base + "/moved", null).contains("Solr accepted"));
+    assertEquals(
+        streamed(collection, Format.json), service.indexUrl(collection, base + "/moved", null));
     assertEquals(61, count(collection));
+  }
+
+  /** Solr's reason for a rejected document reaches the caller, and nothing is indexed. */
+  @Test
+  void aDocumentSolrRejectsIsReportedWithSolrsReason() throws Exception {
+    String collection = newCollection("rejected");
+    var e =
+        assertThrows(
+            IllegalArgumentException.class,
+            () -> service.indexUrl(collection, base + "/malformed.json", null));
+    assertTrue(
+        e.getMessage().startsWith("Indexing failed: " + SolrCalls.SOLR_REASON_LEAD),
+        e.getMessage());
+    solrClient.commit(collection);
+    assertEquals(0, count(collection));
   }
 
   @Test
@@ -249,8 +272,8 @@ class UrlIndexingIntegrationTest {
   @Test
   void streamsADocumentLargerThanTheOldCap() throws Exception {
     String collection = newCollection("big");
-    String summary = service.indexUrl(collection, base + "/big.csv", null);
-    assertTrue(summary.startsWith("Solr accepted the CSV document"), summary);
+    assertEquals(
+        streamed(collection, Format.csv), service.indexUrl(collection, base + "/big.csv", null));
     assertEquals(BIG_ROWS, count(collection));
   }
 
@@ -277,13 +300,19 @@ class UrlIndexingIntegrationTest {
   @Test
   void jsonWithANestedObjectIsIndexedAsOneDocument() throws Exception {
     String collection = newCollection("nested");
-    assertTrue(
-        service.indexUrl(collection, base + "/nested.json", null).startsWith("Solr accepted"));
+    assertEquals(
+        streamed(collection, Format.json),
+        service.indexUrl(collection, base + "/nested.json", null));
     assertEquals(1, count(collection));
     var doc = solrClient.query(collection, new SolrQuery("id:n-1")).getResults().get(0);
     assertEquals(List.of("One"), doc.getFieldValues("title"));
     assertEquals(List.of("Acme"), doc.getFieldValues("studio.name"));
     assertEquals(List.of("US"), doc.getFieldValues("studio.country"));
+  }
+
+  /** The result of a format Solr reads itself: no counts, because Solr reports none. */
+  private static IndexingResult streamed(String collection, Format format) {
+    return new IndexingResult(collection, format, null, null, null, null);
   }
 
   private String newCollection(String suffix) throws Exception {

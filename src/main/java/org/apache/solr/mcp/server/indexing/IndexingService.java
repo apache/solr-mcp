@@ -731,8 +731,9 @@ public class IndexingService {
 				     markdown it also returns `documentsSubmitted`, `documentsIndexed` (lower when Solr
 				     rejected some documents), `fieldNames` (up to 50 field names of the indexed
 				     documents, in sort order) and `fieldCount` (how many there are); it fails if Solr
-				     rejects every document. For CSV and XML Solr accepts or rejects the whole payload
-				     and reports no count, so step 4 is where you learn it.
+				     rejects every document. For CSV and XML, and for JSON sent with `index-url`, Solr
+				     accepts or rejects the whole payload and reports no count, so step 4 is where you
+				     learn it.
 				   - On error, read the message carefully: an "unknown field" error means the schema is
 				     missing a field — go back to step 1 and run `design-schema`. A parse error means
 				     the input format does not match the chosen tool — fix the payload and retry.

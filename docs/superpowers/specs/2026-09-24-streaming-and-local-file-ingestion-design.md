@@ -161,10 +161,10 @@ index-url(collection, url, format?)
 ```
 
 - Same three arguments. No size limit to explain for JSON/CSV/XML.
-- Reply: CSV/XML/JSON → `Solr accepted the <FORMAT> document (<n> bytes) for
-  collection '<c>' and committed it (status …, … ms)`. Solr's update response carries
-  no document count; the `index-data` prompt already verifies the count in its next
-  step. Markdown → the document count, as today.
+- Reply: the `IndexingResult` record the inline tools return. CSV/XML/JSON →
+  `collection` and `format` only: Solr's update response carries no document count, and
+  the `index-data` prompt already verifies the count in its next step. Markdown → the
+  document counts and field names too.
 - Configuration removed: `SOLR_INDEX_URL_MAX_BYTES`. Kept: allowed hosts, the three
   timeouts, the concurrency limit.
 - Partial transfer: `The URL stopped delivering the document after <n> bytes, so what
@@ -211,7 +211,7 @@ the file straight to the server, which streams it into Solr with the §3 path:
  AI client ──tools/call index-file(collection)──► server
            ◄─ elicitation/create {mode:url, url:https://server/upload/<id>} ─
  user's browser ──(opens URL, picks file, POST)──► server ──stream──► Solr
- AI client ──retry with requestState──► server ──► "Solr accepted …"
+ AI client ──retry with requestState──► server ──► IndexingResult
 ```
 
 It keeps the file out of the model and works for HTTP. It is **not the chosen route**,

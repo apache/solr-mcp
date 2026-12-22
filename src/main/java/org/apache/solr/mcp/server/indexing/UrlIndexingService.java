@@ -23,8 +23,7 @@ import java.net.URI;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.concurrent.Semaphore;
-import org.apache.solr.client.solrj.SolrServerException;
-import org.apache.solr.common.SolrException;
+import org.apache.solr.mcp.server.indexing.IndexingResult.Format;
 import org.apache.solr.mcp.server.indexing.documentcreator.DocumentProcessingException;
 import org.apache.solr.mcp.server.security.McpAuthorities;
 import org.jspecify.annotations.Nullable;
@@ -61,7 +60,6 @@ public class UrlIndexingService {
       "Cannot determine the format from the URL path or Content-Type. "
           + "Supply format=json, csv, xml or markdown.";
   static final String HTML_NOT_SUPPORTED = " HTML pages are not supported.";
-  static final String SOLR_REJECTED = "Solr rejected the URL content as %s: %s";
   static final String PARTIAL_TRANSFER =
       "The URL %s after %d bytes, so what Solr received was not committed. "
           + "Documents Solr had already read may still appear in the collection. Re-run index-url to index the "
@@ -69,10 +67,6 @@ public class UrlIndexingService {
   static final String STOPPED = "stopped delivering the document";
   static final String TIMED_OUT =
       "did not deliver the whole document within the read or total timeout";
-  static final String SOLR_FAILED =
-      "Solr could not complete URL indexing. Check collection availability and "
-          + "field types with get-schema, then verify the indexed count before retrying; some documents may "
-          + "already be indexed.";
 
   private final IndexingService indexingService;
   private final UrlFetcher fetcher;
@@ -114,7 +108,12 @@ public class UrlIndexingService {
    * @param url absolute http(s) URL on the allow-list, reachable from the server
    * @param format optional format override; otherwise inferred from the URL path extension, then
    *     the Content-Type
-   * @return indexed document counts and field names
+   * @return the collection and format; for Markdown also the document counts and field names, which
+   *     Solr does not report for the streamed formats
+   * @throws IllegalArgumentException if the URL, its host, its format or its content is refused, or
+   *     the collection does not exist
+   * @throws IllegalStateException if the URL or Solr cannot be reached, the document does not
+   *     arrive whole, or too many fetches are running
    */
   @PreAuthorize(McpAuthorities.WRITE)
   @McpTool(
@@ -129,8 +128,11 @@ public class UrlIndexingService {
               + "Markdown is parsed by the server. Redirects are followed. Non-2xx responses and HTML pages are "
               + "errors. "
               + "Reuse the URL for another collection. "
-              + IndexingService.SCHEMA_FIRST_GUIDANCE)
-  public String indexUrl(
+              + "Returns collection and format; for Markdown also documentsSubmitted, documentsIndexed, "
+              + "fieldNames and fieldCount, which Solr does not report for JSON, CSV and XML. "
+              + IndexingService.SCHEMA_FIRST_GUIDANCE,
+      generateOutputSchema = true)
+  public IndexingResult indexUrl(
       @McpToolParam(description = "Solr collection to index into", required = true)
           String collection,
       @McpToolParam(
@@ -151,8 +153,7 @@ public class UrlIndexingService {
       throw new IllegalArgumentException("Provide a non-empty collection name.");
     }
     URI uri = parse(url);
-    @Nullable String explicit =
-        format == null || format.isBlank() ? null : IndexFormats.normalize(format);
+    @Nullable Format explicit = format == null || format.isBlank() ? null : Format.parse(format);
     if (!permits.tryAcquire()) {
       throw new IllegalStateException(busy);
     }
@@ -163,7 +164,7 @@ public class UrlIndexingService {
     }
   }
 
-  private String fetchAndIndex(String collection, URI uri, @Nullable String explicit) {
+  private IndexingResult fetchAndIndex(String collection, URI uri, @Nullable Format explicit) {
     UrlFetcher.FetchedBody fetched;
     try {
       fetched = fetcher.fetch(uri);
@@ -172,16 +173,16 @@ public class UrlIndexingService {
       throw new IllegalStateException(causedByTimeout(e) ? READ_TIMEOUT : UNREACHABLE);
     }
     try (fetched) {
-      String selected =
+      Format selected =
           explicit != null ? explicit : resolveFormat(uri, fetched.finalUri(), fetched.mediaType());
-      return "markdown".equals(selected)
+      return selected == Format.markdown
           ? indexMarkdown(collection, fetched)
           : stream(collection, selected, fetched);
     }
   }
 
   /** Reads the whole Markdown document, which the server parses itself. */
-  private String indexMarkdown(String collection, UrlFetcher.FetchedBody fetched) {
+  private IndexingResult indexMarkdown(String collection, UrlFetcher.FetchedBody fetched) {
     String markdown;
     try {
       markdown = new String(fetched.body().readAllBytes(), fetched.charset());
@@ -195,9 +196,6 @@ public class UrlIndexingService {
       logger.debug("Could not parse URL content for indexing", e);
       throw new IllegalArgumentException(
           "Cannot parse the URL content as markdown. Check its syntax and format. Nothing was indexed.");
-    } catch (SolrServerException | SolrException | IOException e) {
-      logger.warn("URL indexing failed for collection {}", collection, e);
-      throw new IllegalStateException(SOLR_FAILED);
     }
   }
 
@@ -206,7 +204,7 @@ public class UrlIndexingService {
    * transfer is checked first on every path, because Solr's answer to a cut-off upload (success for
    * a shorter CSV, a parse error for truncated JSON or XML) says nothing about why it was cut off.
    */
-  private String stream(String collection, String format, UrlFetcher.FetchedBody fetched) {
+  private IndexingResult stream(String collection, Format format, UrlFetcher.FetchedBody fetched) {
     TransferStream body = fetched.body();
     try {
       indexingService.sendUncommitted(collection, format, body, fetched.charset());
@@ -222,38 +220,16 @@ public class UrlIndexingService {
                         + e.getMessage()
                         + ". Nothing was indexed.");
               });
-    } catch (SolrException e) {
-      throw failedTransfer(body)
-          .orElseGet(
-              () -> {
-                if (e.code() == SolrException.ErrorCode.BAD_REQUEST.code) {
-                  // Solr parses JSON, CSV and XML, so their syntax errors arrive as a 400.
-                  return new IllegalArgumentException(
-                      SOLR_REJECTED.formatted(format, e.getMessage()));
-                }
-                logger.warn("URL indexing failed for collection {}", collection, e);
-                return new IllegalStateException(SOLR_FAILED);
-              });
-    } catch (SolrServerException | IOException e) {
-      throw failedTransfer(body)
-          .orElseGet(
-              () -> {
-                logger.warn("URL indexing failed for collection {}", collection, e);
-                return new IllegalStateException(SOLR_FAILED);
-              });
+    } catch (IllegalArgumentException | IllegalStateException e) {
+      // What SolrCalls made of Solr's answer, already safe to show the client.
+      throw failedTransfer(body).orElse(e);
     }
     try {
       body.requireComplete();
     } catch (IOException e) {
       throw failedTransfer(body, e).orElseThrow();
     }
-    try {
-      return indexingService.commitStreamed(
-          collection, format.toUpperCase(Locale.ROOT) + " document", body.bytesRead());
-    } catch (SolrServerException | SolrException | IOException e) {
-      logger.warn("URL indexing commit failed for collection {}", collection, e);
-      throw new IllegalStateException(SOLR_FAILED);
-    }
+    return indexingService.commitStreamed(collection, format);
   }
 
   private static Optional<RuntimeException> failedTransfer(TransferStream body) {
@@ -304,22 +280,22 @@ public class UrlIndexingService {
    * {@code text/plain} carries no information and never resolves; {@code text/html} is refused
    * explicitly.
    */
-  private static String resolveFormat(URI requested, URI finalUri, String mediaType) {
+  private static Format resolveFormat(URI requested, URI finalUri, String mediaType) {
     for (URI candidate : new URI[] {requested, finalUri}) {
       @Nullable String extension = extensionOf(candidate);
       if (extension != null) {
         try {
-          return IndexFormats.normalize(extension);
+          return Format.parse(extension);
         } catch (IllegalArgumentException _) {
           // not a supported extension; fall through to the next source
         }
       }
     }
     return switch (mediaType) {
-      case "application/json" -> "json";
-      case "text/csv" -> "csv";
-      case "application/xml", "text/xml" -> "xml";
-      case "text/markdown" -> "markdown";
+      case "application/json" -> Format.json;
+      case "text/csv" -> Format.csv;
+      case "application/xml", "text/xml" -> Format.xml;
+      case "text/markdown" -> Format.markdown;
       case "text/html" ->
           throw new IllegalArgumentException(FORMAT_UNRESOLVED + HTML_NOT_SUPPORTED);
       default -> throw new IllegalArgumentException(FORMAT_UNRESOLVED);

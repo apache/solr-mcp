@@ -29,14 +29,13 @@ import java.net.URI;
 import java.net.UnknownHostException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
-import java.util.Locale;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import org.apache.solr.client.solrj.SolrServerException;
-import org.apache.solr.common.SolrException;
+import org.apache.solr.mcp.server.indexing.IndexingResult.Format;
 import org.apache.solr.mcp.server.indexing.documentcreator.DocumentProcessingException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -58,8 +57,10 @@ class UrlIndexingServiceTest {
 
   private static final String URL =
       "https://raw.githubusercontent.com/apache/solr-mcp/main/shows.json";
-  private static final String SUMMARY =
-      "Solr accepted the document for collection 'shows' and committed it";
+  private static final IndexingResult STREAMED =
+      new IndexingResult("shows", Format.json, null, null, null, null);
+  private static final IndexingResult PARSED =
+      new IndexingResult("shows", Format.markdown, 1, 1, List.of("title"), 1);
 
   @Mock IndexingService indexingService;
 
@@ -83,20 +84,20 @@ class UrlIndexingServiceTest {
               release.await(10, TimeUnit.SECONDS);
               return fetched(URL, "application/json", "[]");
             });
-    streamsAndCommits("json");
+    streamsAndCommits(Format.json);
     var single = new UrlIndexingService(indexingService, fetcher, 1);
     var executor = Executors.newSingleThreadExecutor();
     try {
-      Future<String> first = executor.submit(() -> single.indexUrl("shows", URL, null));
+      Future<IndexingResult> first = executor.submit(() -> single.indexUrl("shows", URL, null));
       assertTrue(entered.await(10, TimeUnit.SECONDS), "first fetch never started");
 
       var e = assertThrows(IllegalStateException.class, () -> single.indexUrl("shows", URL, null));
       assertEquals(UrlIndexingService.busyMessage(1), e.getMessage());
 
       release.countDown();
-      assertEquals(SUMMARY, first.get(10, TimeUnit.SECONDS));
+      assertEquals(STREAMED, first.get(10, TimeUnit.SECONDS));
       // the permit is returned: a third call goes through
-      assertEquals(SUMMARY, single.indexUrl("shows", URL, null));
+      assertEquals(STREAMED, single.indexUrl("shows", URL, null));
     } finally {
       executor.shutdownNow();
     }
@@ -114,38 +115,37 @@ class UrlIndexingServiceTest {
               return null;
             })
         .when(indexingService)
-        .sendUncommitted(eq("shows"), eq("json"), any(), eq(StandardCharsets.ISO_8859_1));
-    when(indexingService.commitStreamed("shows", "JSON document", latin1.length))
-        .thenReturn(SUMMARY);
+        .sendUncommitted(eq("shows"), eq(Format.json), any(), eq(StandardCharsets.ISO_8859_1));
+    when(indexingService.commitStreamed("shows", Format.json)).thenReturn(STREAMED);
 
-    assertEquals(SUMMARY, service.indexUrl("shows", URL, null));
+    assertEquals(STREAMED, service.indexUrl("shows", URL, null));
     assertArrayEquals(latin1, sent.get());
   }
 
   @Test
   void explicitFormatOverridesExtensionAndMediaType() throws Exception {
     when(fetcher.fetch(any())).thenAnswer(i -> fetched(URL, "application/json", "id\n1\n"));
-    streamsAndCommits("csv");
+    streamsAndCommits(Format.csv);
 
-    assertEquals(SUMMARY, service.indexUrl("shows", URL, " CSV "));
+    assertEquals(STREAMED, service.indexUrl("shows", URL, " CSV "));
   }
 
   @Test
   void extensionOverridesMediaTypeAndIgnoresTheQueryString() throws Exception {
     String url = "https://example.invalid/export.csv?token=abc";
     when(fetcher.fetch(any())).thenAnswer(i -> fetched(url, "text/plain", "id\n1\n"));
-    streamsAndCommits("csv");
+    streamsAndCommits(Format.csv);
 
-    assertEquals(SUMMARY, service.indexUrl("shows", url, null));
+    assertEquals(STREAMED, service.indexUrl("shows", url, null));
   }
 
   @Test
   void mediaTypeResolvesTheFormatWhenNeitherUrlHasAnExtension() throws Exception {
     String url = "https://example.invalid/data";
     when(fetcher.fetch(any())).thenAnswer(i -> fetched(url, "text/xml", "<add/>"));
-    streamsAndCommits("xml");
+    streamsAndCommits(Format.xml);
 
-    assertEquals(SUMMARY, service.indexUrl("shows", url, null));
+    assertEquals(STREAMED, service.indexUrl("shows", url, null));
   }
 
   @Test
@@ -154,11 +154,11 @@ class UrlIndexingServiceTest {
         .thenAnswer(i -> fetched("https://example.invalid/a", "text/csv", "id\n1\n"));
     when(fetcher.fetch(URI.create("https://example.invalid/b")))
         .thenAnswer(i -> fetched("https://example.invalid/b", "text/markdown", "# T\n"));
-    streamsAndCommits("csv");
-    when(indexingService.indexMarkdown("shows", "# T\n")).thenReturn(SUMMARY);
+    streamsAndCommits(Format.csv);
+    when(indexingService.indexMarkdown("shows", "# T\n")).thenReturn(PARSED);
 
-    assertEquals(SUMMARY, service.indexUrl("shows", "https://example.invalid/a", null));
-    assertEquals(SUMMARY, service.indexUrl("shows", "https://example.invalid/b", null));
+    assertEquals(STREAMED, service.indexUrl("shows", "https://example.invalid/a", null));
+    assertEquals(PARSED, service.indexUrl("shows", "https://example.invalid/b", null));
   }
 
   @Test
@@ -172,18 +172,18 @@ class UrlIndexingServiceTest {
                     "text/plain",
                     StandardCharsets.ISO_8859_1,
                     "# Café\n".getBytes(StandardCharsets.ISO_8859_1)));
-    when(indexingService.indexMarkdown("shows", "# Café\n")).thenReturn(SUMMARY);
+    when(indexingService.indexMarkdown("shows", "# Café\n")).thenReturn(PARSED);
 
-    assertEquals(SUMMARY, service.indexUrl("shows", url, null));
+    assertEquals(PARSED, service.indexUrl("shows", url, null));
     verify(indexingService, never()).sendUncommitted(any(), any(), any(), any());
   }
 
   @Test
   void aBlankExplicitFormatIsTreatedAsAbsent() throws Exception {
     when(fetcher.fetch(any())).thenAnswer(i -> fetched(URL, "text/plain", "[]"));
-    streamsAndCommits("json");
+    streamsAndCommits(Format.json);
 
-    assertEquals(SUMMARY, service.indexUrl("shows", URL, "   "));
+    assertEquals(STREAMED, service.indexUrl("shows", URL, "   "));
   }
 
   @Test
@@ -192,9 +192,9 @@ class UrlIndexingServiceTest {
     when(fetcher.fetch(URI.create(requested)))
         .thenAnswer(
             i -> fetched("https://example.invalid/releases/shows.json", "text/plain", "[]"));
-    streamsAndCommits("json");
+    streamsAndCommits(Format.json);
 
-    assertEquals(SUMMARY, service.indexUrl("shows", requested, null));
+    assertEquals(STREAMED, service.indexUrl("shows", requested, null));
   }
 
   @Test
@@ -225,7 +225,7 @@ class UrlIndexingServiceTest {
   void anUnknownExplicitFormatIsRejectedBeforeFetching() {
     var e =
         assertThrows(IllegalArgumentException.class, () -> service.indexUrl("shows", URL, "yaml"));
-    assertEquals(IndexFormats.UNKNOWN_FORMAT, e.getMessage());
+    assertEquals("format must be one of json/csv/xml/markdown, got: yaml", e.getMessage());
     verifyNoInteractions(fetcher, indexingService);
   }
 
@@ -282,33 +282,33 @@ class UrlIndexingServiceTest {
   void aBodyThatFailsPartwayIsNotCommittedAndSaysSomeDocumentsMayAppear() throws Exception {
     when(fetcher.fetch(any()))
         .thenAnswer(i -> failing(URL, "id\n1\n2\n", new IOException("connection reset")));
-    streamsSwallowingFailure("json");
+    streamsSwallowingFailure(Format.json);
 
     var e = assertThrows(IllegalStateException.class, () -> service.indexUrl("shows", URL, null));
     assertEquals(
         UrlIndexingService.PARTIAL_TRANSFER.formatted(UrlIndexingService.STOPPED, 7),
         e.getMessage());
-    verify(indexingService, never()).commitStreamed(any(), any(), anyLong());
+    verify(indexingService, never()).commitStreamed(any(), any());
   }
 
   @Test
   void aBodyThatTimesOutPartwaySaysSo() throws Exception {
     when(fetcher.fetch(any()))
         .thenAnswer(i -> failing(URL, "[{\"id\":1}", new SocketTimeoutException("total timeout")));
-    streamsSwallowingFailure("json");
+    streamsSwallowingFailure(Format.json);
 
     var e = assertThrows(IllegalStateException.class, () -> service.indexUrl("shows", URL, null));
     assertEquals(
         UrlIndexingService.PARTIAL_TRANSFER.formatted(UrlIndexingService.TIMED_OUT, 9),
         e.getMessage());
-    verify(indexingService, never()).commitStreamed(any(), any(), anyLong());
+    verify(indexingService, never()).commitStreamed(any(), any());
   }
 
   @Test
   void aBodyThatFailsBeforeItsFirstByteIsUnreachableNotPartial() throws Exception {
     when(fetcher.fetch(any()))
         .thenAnswer(i -> failing(URL, "", new IOException("connection reset")));
-    streamsSwallowingFailure("json");
+    streamsSwallowingFailure(Format.json);
 
     var e = assertThrows(IllegalStateException.class, () -> service.indexUrl("shows", URL, null));
     assertEquals(UrlIndexingService.UNREACHABLE, e.getMessage());
@@ -326,8 +326,7 @@ class UrlIndexingServiceTest {
               } catch (IOException _) {
                 // as SolrJ does
               }
-              throw new SolrException(
-                  SolrException.ErrorCode.BAD_REQUEST, "Unexpected EOF in JSON");
+              throw new IllegalArgumentException("Unexpected EOF in JSON");
             })
         .when(indexingService)
         .sendUncommitted(any(), any(), any(), any());
@@ -344,7 +343,7 @@ class UrlIndexingServiceTest {
     when(fetcher.fetch(any())).thenAnswer(i -> fetched(url, "application/xml", "<shows/>"));
     doThrow(new DocumentProcessingException("XML input must be a Solr <add> block"))
         .when(indexingService)
-        .sendUncommitted(any(), eq("xml"), any(), any());
+        .sendUncommitted(any(), eq(Format.xml), any(), any());
 
     var e =
         assertThrows(IllegalArgumentException.class, () -> service.indexUrl("shows", url, null));
@@ -367,58 +366,46 @@ class UrlIndexingServiceTest {
         e.getMessage());
   }
 
+  /** {@code SolrCalls} has already put Solr's failures in the client's terms. */
   @Test
-  void solrFailuresAreStateErrors() throws Exception {
+  void solrFailuresPassThroughUnchangedAndAreNotCommitted() throws Exception {
     when(fetcher.fetch(any())).thenAnswer(i -> fetched(URL, "application/json", "[]"));
-    doThrow(new SolrServerException("down"))
-        .doThrow(new IOException("connection reset"))
-        .doThrow(new SolrException(SolrException.ErrorCode.SERVER_ERROR, "update failed"))
+    var refused = new IllegalArgumentException("Indexing failed: Solr returned an error: bad date");
+    var unreachable = new IllegalStateException("Indexing failed: Solr could not be reached.");
+    doThrow(refused)
+        .doThrow(unreachable)
         .when(indexingService)
         .sendUncommitted(any(), any(), any(), any());
 
-    for (int i = 0; i < 3; i++) {
-      var e = assertThrows(IllegalStateException.class, () -> service.indexUrl("shows", URL, null));
-      assertEquals(UrlIndexingService.SOLR_FAILED, e.getMessage());
-    }
+    assertSame(
+        refused,
+        assertThrows(IllegalArgumentException.class, () -> service.indexUrl("shows", URL, null)));
+    assertSame(
+        unreachable,
+        assertThrows(IllegalStateException.class, () -> service.indexUrl("shows", URL, null)));
+    verify(indexingService, never()).commitStreamed(any(), any());
   }
 
   @Test
-  void aFailedCommitIsAStateError() throws Exception {
+  void aFailedCommitPassesThroughUnchanged() throws Exception {
     when(fetcher.fetch(any())).thenAnswer(i -> fetched(URL, "application/json", "[]"));
-    streamsSwallowingFailure("json");
-    when(indexingService.commitStreamed(any(), any(), anyLong()))
-        .thenThrow(new SolrException(SolrException.ErrorCode.SERVER_ERROR, "commit failed"));
+    streamsSwallowingFailure(Format.json);
+    var failure = new IllegalStateException("Indexing failed: Solr returned an error");
+    when(indexingService.commitStreamed(any(), any())).thenThrow(failure);
 
-    var e = assertThrows(IllegalStateException.class, () -> service.indexUrl("shows", URL, null));
-    assertEquals(UrlIndexingService.SOLR_FAILED, e.getMessage());
+    assertSame(
+        failure,
+        assertThrows(IllegalStateException.class, () -> service.indexUrl("shows", URL, null)));
   }
 
-  @Test
-  void aSolrBadRequestIsReportedAsRejectedContentWithSolrsReason() throws Exception {
-    when(fetcher.fetch(any()))
-        .thenAnswer(i -> fetched("https://example.invalid/x.csv", "text/csv", "id\n1\n"));
-    doThrow(new SolrException(SolrException.ErrorCode.BAD_REQUEST, "CSV parse error"))
-        .when(indexingService)
-        .sendUncommitted(any(), eq("csv"), any(), any());
-
-    var e =
-        assertThrows(
-            IllegalArgumentException.class,
-            () -> service.indexUrl("shows", "https://example.invalid/x.csv", null));
-    assertEquals(
-        UrlIndexingService.SOLR_REJECTED.formatted("csv", "CSV parse error"), e.getMessage());
-  }
-
-  /** A mocked Solr that reads the whole body, and a commit that returns SUMMARY. */
-  private void streamsAndCommits(String format) throws Exception {
+  /** A mocked Solr that reads the whole body, and a commit that returns STREAMED. */
+  private void streamsAndCommits(Format format) throws Exception {
     streamsSwallowingFailure(format);
-    when(indexingService.commitStreamed(
-            eq("shows"), eq(format.toUpperCase(Locale.ROOT) + " document"), anyLong()))
-        .thenReturn(SUMMARY);
+    when(indexingService.commitStreamed("shows", format)).thenReturn(STREAMED);
   }
 
   /** Reads the body as SolrJ's content writer does: to its end, logging a failure. */
-  private void streamsSwallowingFailure(String format) throws Exception {
+  private void streamsSwallowingFailure(Format format) throws Exception {
     doAnswer(
             inv -> {
               try {

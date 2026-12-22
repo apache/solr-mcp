@@ -57,6 +57,8 @@ public final class McpToolFailures {
 
   private static final String CHECK_HEALTH = "check-health";
 
+  private static final String INDEX_URL = "index-url";
+
   private static final String COLLECTION_ARG = "collection";
   private static final String COLLECTIONS_ARG = "collections";
   private static final String DOCUMENTS_ARG = "documents";
@@ -116,6 +118,9 @@ public final class McpToolFailures {
                   MISSING_COLLECTION,
                   DOCUMENTS_ARG,
                   List.of("---\nid: failure-md-1\n---\n# Markdown\n\nBody text."))),
+          Map.entry(
+              INDEX_URL,
+              Map.of(COLLECTION_ARG, MISSING_COLLECTION, "url", IndexUrlSource.documentUrl())),
           Map.entry(
               "index-xml-documents",
               Map.of(
