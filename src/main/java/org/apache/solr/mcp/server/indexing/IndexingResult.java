@@ -30,21 +30,23 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>The counts and field names are present only for the document path, where the server converts
  * the input into Solr documents itself (JSON and Markdown), and then all four are present. On the
- * content-stream path (CSV and XML) the payload goes to Solr unchanged, and Solr's update response
- * carries no document count, so for those formats all four are absent.
+ * content-stream path (CSV and XML, and JSON that {@code index-url} streams) the payload goes to
+ * Solr unchanged, and Solr's update response carries no document count, so all four are absent.
  *
  * @param collection the collection the documents were indexed into
  * @param format the input format of the call
- * @param documentsSubmitted the number of documents the input produced; absent for CSV and XML
+ * @param documentsSubmitted the number of documents the input produced; absent on the
+ *     content-stream path
  * @param documentsIndexed the number of documents Solr accepted, at least 1 when any were submitted
  *     (a call whose documents Solr all rejected fails instead); lower than {@code
- *     documentsSubmitted} when Solr rejected some documents individually; absent for CSV and XML
+ *     documentsSubmitted} when Solr rejected some documents individually; absent on the
+ *     content-stream path
  * @param fieldNames the distinct field names of the documents Solr accepted, as indexed (nested
  *     JSON objects flattened with underscores), in sort order. At most 50 names are listed, the
  *     first 50 in sort order, to keep the result small; {@code fieldCount} tells whether the list
- *     was cut short. Absent for CSV and XML
+ *     was cut short. Absent on the content-stream path
  * @param fieldCount how many distinct field names the accepted documents have; larger than the size
- *     of {@code fieldNames} when the list was cut short. Absent for CSV and XML
+ *     of {@code fieldNames} when the list was cut short. Absent on the content-stream path
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record IndexingResult(

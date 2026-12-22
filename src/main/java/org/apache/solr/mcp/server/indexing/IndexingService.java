@@ -20,6 +20,8 @@ import io.micrometer.observation.annotation.Observed;
 import io.modelcontextprotocol.spec.McpSchema.GetPromptResult;
 import io.modelcontextprotocol.spec.McpSchema.Role;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.Charset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -144,6 +146,9 @@ public class IndexingService {
 
   /** Solr's update handler, which reads CSV and update XML by their content type. */
   private static final String UPDATE_PATH = "/update";
+
+  /** Solr's JSON handler that reads every object as a document, never as an update command. */
+  private static final String JSON_DOCS_PATH = "/update/json/docs";
 
   /** Solr's CSV handler parameter that reads the first row as the field names. */
   private static final String CSV_HEADER_PARAM = "header";
@@ -449,6 +454,100 @@ public class IndexingService {
   }
 
   /**
+   * Indexes one Markdown document, as {@link #indexMarkdownDocuments} does. Used by {@code
+   * index-url}, which fetches the document as a single string.
+   */
+  IndexingResult indexMarkdown(String collection, String markdown) {
+    return indexMarkdownDocuments(collection, List.of(markdown));
+  }
+
+  /**
+   * Trailing sentence for indexing tool descriptions: prepare the schema before indexing rather
+   * than relying on schemaless guesses.
+   */
+  static final String SCHEMA_FIRST_GUIDANCE =
+      "Before indexing, use get-schema and add-fields (or design-schema) "
+          + "to define compatible fields. Use string with docValues for categories/facets, text_general for prose, "
+          + "and explicit numeric types and multiValued settings. Do not rely on schemaless type guessing; "
+          + "existing field types cannot be changed with these tools.";
+
+  /**
+   * Streams a JSON, CSV or XML document from {@code body} to Solr's own handler for its format,
+   * without committing. Used by {@code index-url}, so the document is never held in memory: SolrJ
+   * copies the stream into the request as it is read.
+   *
+   * <p>No commit is sent here because SolrJ only logs a failure to read the body and then ends the
+   * upload early, which Solr can accept as a shorter but valid document. The caller checks that the
+   * whole body arrived and only then calls {@link #commitStreamed}.
+   *
+   * <p>CSV goes to {@code /update} with {@code header=true}, as {@code index-csv-documents} sends
+   * it; XML to {@code /update} after the same {@code <add>}-only check as {@code
+   * index-xml-documents}; JSON to {@code /update/json/docs}, which treats each object as a document
+   * (on {@code /update}, a nested object such as {@code {"set": ...}} would be read as an
+   * atomic-update instruction).
+   *
+   * @param collection target collection
+   * @param format {@link Format#json}, {@link Format#csv} or {@link Format#xml}
+   * @param body the document as it arrives
+   * @param charset the body's charset, declared to Solr
+   * @throws IllegalArgumentException if the collection does not exist, Solr rejected the document,
+   *     or {@code format} is {@link Format#markdown}, which Solr cannot parse
+   * @throws IllegalStateException if Solr failed or could not be reached
+   */
+  void sendUncommitted(String collection, Format format, InputStream body, Charset charset) {
+    InputStream content = body;
+    String handler = UPDATE_PATH;
+    String mediaType;
+    switch (format) {
+      case csv -> mediaType = "text/csv";
+      case xml -> {
+        content = SolrUpdateXml.requireAddBlock(body);
+        mediaType = "application/xml";
+      }
+      case json -> {
+        handler = JSON_DOCS_PATH;
+        mediaType = "application/json";
+      }
+      default -> throw new IllegalArgumentException("Unsupported streamed format: " + format);
+    }
+    ContentStreamUpdateRequest request = new ContentStreamUpdateRequest(handler);
+    if (format == Format.csv) {
+      request.setParam(CSV_HEADER_PARAM, "true");
+    }
+    InputStream stream = content;
+    ContentStreamBase contentStream =
+        new ContentStreamBase() {
+          @Override
+          public InputStream getStream() {
+            return stream;
+          }
+        };
+    contentStream.setContentType(mediaType + "; charset=" + charset.name());
+    request.addContentStream(contentStream);
+    SolrCalls.call(
+        INDEXING_FAILED,
+        SolrCalls.collectionNotFound(collection),
+        () -> request.process(solrClient, collection));
+  }
+
+  /**
+   * Soft-commits what {@link #sendUncommitted} sent, keeping the documents searchable the moment
+   * the tool returns, as the inline tools do.
+   *
+   * @param collection target collection
+   * @param format the format that was sent
+   * @return the collection and format, without counts: Solr does not report one
+   * @throws IllegalStateException if Solr failed the commit or could not be reached
+   */
+  IndexingResult commitStreamed(String collection, Format format) {
+    SolrCalls.call(
+        INDEXING_FAILED,
+        SolrCalls.collectionNotFound(collection),
+        () -> solrClient.commit(collection, WAIT_FLUSH, WAIT_SEARCHER, SOFT_COMMIT));
+    return new IndexingResult(collection, format, null, null, null, null);
+  }
+
+  /**
    * Indexes on the document path: sends the documents the server converted from the input and
    * reports how many Solr accepted, with the field names of the accepted documents. Nested JSON
    * objects are flattened with underscores, so the indexed names can differ from the input;
@@ -614,13 +713,27 @@ public class IndexingService {
 				%s
 
 				3. Index the documents.
-				   - Call `%s` with `collection=%s` and `%s=<%s>`.
+				   - If the data is reachable at an http(s) URL, prefer `index-url` with `collection` and
+				     `url`, whatever its size; optionally override the detected `format`. The URL is
+				     fetched by the MCP server, so it must be reachable from the server's network and its
+				     host must be on the server's allow-list (GitHub raw content by default).
+				   - If the data is a file on the user's machine that is too large to paste, do not push
+				     it through this conversation. Give the user this
+				     command to run where the file is, with their collection name and Solr URL filled
+				     in, then continue with step 4:
+				     `bin/solr post -c <collection> <file>`
+				     or `curl -X POST '<solr-url>/<collection>/update?commit=true' -H 'Content-Type: application/json' --data-binary @<file>`
+				     (use `Content-Type: text/csv` or `application/xml` for those formats).
+				   - Otherwise, for small pasted or attached data, call `%s` with `collection=%s` and
+				     `%s=<%s>`. Use one path only; do not also send inline data after a successful URL
+				     call.
 				   - The tool commits at the end and returns `collection` and `format`. For JSON and
 				     markdown it also returns `documentsSubmitted`, `documentsIndexed` (lower when Solr
 				     rejected some documents), `fieldNames` (up to 50 field names of the indexed
 				     documents, in sort order) and `fieldCount` (how many there are); it fails if Solr
-				     rejects every document. For CSV and XML Solr accepts or rejects the whole payload
-				     and reports no count, so step 4 is where you learn it.
+				     rejects every document. For CSV and XML, and for JSON sent with `index-url`, Solr
+				     accepts or rejects the whole payload and reports no count, so step 4 is where you
+				     learn it.
 				   - On error, read the message carefully: an "unknown field" error means the schema is
 				     missing a field — go back to step 1 and run `design-schema`. A parse error means
 				     the input format does not match the chosen tool — fix the payload and retry.

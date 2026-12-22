@@ -62,6 +62,11 @@ public abstract class McpSolrUnreachableTestBase {
     registry.add("solr.url", () -> "http://localhost:" + CLOSED_PORT + "/solr/");
   }
 
+  @DynamicPropertySource
+  static void allowTheIndexUrlSource(DynamicPropertyRegistry registry) {
+    IndexUrlSource.allowIn(registry);
+  }
+
   private static int freePort() {
     try (ServerSocket socket = new ServerSocket(0)) {
       return socket.getLocalPort();

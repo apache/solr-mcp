@@ -36,6 +36,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -140,6 +142,8 @@ public abstract class McpContractConformanceTestBase {
                   DOCUMENTS_ARG,
                   List.of("---\nid: contract-md-1\n---\n# Contract Markdown\n\nBody text."))),
           Map.entry(
+              "index-url", Map.of(COLLECTION_ARG, COLLECTION, "url", IndexUrlSource.documentUrl())),
+          Map.entry(
               "index-xml-documents",
               Map.of(
                   COLLECTION_ARG,
@@ -147,6 +151,11 @@ public abstract class McpContractConformanceTestBase {
                   "xml",
                   "<add><doc><field name=\"id\">contract-xml-1</field></doc></add>")),
           Map.entry("search", Map.of(COLLECTION_ARG, COLLECTION, "query", "*:*")));
+
+  @DynamicPropertySource
+  static void allowTheIndexUrlSource(DynamicPropertyRegistry registry) {
+    IndexUrlSource.allowIn(registry);
+  }
 
   /** The {@code tools} array of a {@code tools/list} result. */
   protected abstract List<Map<String, Object>> listTools() throws Exception;
