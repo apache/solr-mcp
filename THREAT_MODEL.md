@@ -249,7 +249,7 @@ trust table:
 | `search` | `collection` | **yes** | joined into the request path under the fixed `SOLR_URL` base; **cannot redirect to another host**. Every tool that does so first checks it against Solr's own identifier rule (letters, digits, `.`, `_`, `-`, no leading `-`), so it cannot add a path or parameters and reach another Solr API. *(maintainer — Q-collection.)* |
 | `search` | `query` (`q`), `filterQueries` (`fq`), `queryFields` (`qf`) | **yes** | passed into `SolrQuery`; Solr query-parser semantics apply — Q-queryinj |
 | `search` | `facetFields`, `sortClauses`, `start`, `rows`, `fields` (`fl`) | **yes** | forwarded to Solr; `rows` unbounded? — Q-resource |
-| `index-*` | `collection`, `json`/`csv`/`xml` body | **yes** | JSON parsed then written; CSV and XML forwarded to Solr's own update handlers after a hardened StAX check of the whole document that allows only `<add>`, `<doc>` and `<field>` elements, so `<delete>`/`<commit>` cannot ride on the indexing tool, inside an `<add>` included *(documented)* |
+| `index-*` | `collection`, `json`/`csv`/`xml` body | **yes** | JSON parsed then written; CSV and XML forwarded to Solr's own update handlers after a hardened StAX check of the whole document that allows only `<add>`, `<doc>` and `<field>` elements and writes the XML out again from what it parsed, so `<delete>`/`<commit>` cannot ride on the indexing tool, inside an `<add>` included *(documented)* |
 | `create-collection` | `name`, `configSet`, `numShards`, `replicationFactor` | **yes** | issues `CollectionAdminRequest.createCollection` to backend — Q-adminexposure |
 | `add-fields` / `add-field-types` | `collection`, field/type defs | **yes** | additive schema change (existing fields cannot be modified per README) |
 | config (startup only) | `SOLR_URL`, `SOLR_USERNAME`, `SOLR_PASSWORD` | **no — deployer config** | never wire from a tool argument *(documented)* |
@@ -318,13 +318,13 @@ Two adversaries are in scope; several are explicitly not.
    target or credential. *Severity:* critical (SSRF/credential-redirect if
    broken). *(documented — docs/security/stdio.md & http.md; `SolrConfig`,
    `SolrConfigurationProperties`.)*
-6. **XML indexing is XXE-hardened.** `SolrUpdateXml` reads the payload up to its
-   root element with a StAX reader with DTD support off and external entities off,
-   rejects any DOCTYPE outright, and Solr's own XML loader behind it applies the
-   same hardening.
+6. **XML indexing is XXE-hardened.** `SolrUpdateXml` reads the whole payload
+   with a StAX reader with DTD support off and external entities off, rejects any
+   DOCTYPE outright, and sends Solr only what it parsed, written out again. Solr's
+   own XML loader behind it applies the same hardening.
    *Violation:* an XXE/entity-expansion payload in an `index-xml-documents` body
    reads a local file or hangs the parser. *Severity:* high. *(documented —
-   `SolrUpdateXml.requireAddBlock`.)*
+   `SolrUpdateXml.rewriteAddBlock`.)*
 7. **Tool behaviour hints are advertised honestly.** Every tool carries MCP
    annotations (`readOnlyHint` on the read tools, `idempotentHint` on the
    three index tools, `destructiveHint=false` on schema/create tools) so clients

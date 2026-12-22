@@ -38,7 +38,7 @@ src/main/java/org/apache/solr/mcp/server/
 ├── indexing/                           # Document indexing
 │   ├── IndexingService.java           # MCP tools: JSON, CSV, XML, Markdown
 │   ├── IndexingResult.java            # Indexing tool result
-│   ├── SolrUpdateXml.java             # Rejects anything but an <add> block before XML is forwarded to Solr
+│   ├── SolrUpdateXml.java             # Rejects anything but an <add> block and rewrites it for Solr
 │   └── documentcreator/               # Parsers for the formats Solr cannot parse itself
 │       ├── IndexingDocumentCreator.java    # Orchestrator that delegates to format-specific creators
 │       ├── JsonDocumentCreator.java        # JSON document parser (implements SolrDocumentCreator)
@@ -100,9 +100,10 @@ handlers do not accept directly:
 - Supports nested JSON structures and multi-valued fields
 - Delegation via service composition (IndexingDocumentCreator) to the appropriate format-specific creator
 
-CSV and Solr update XML are forwarded to Solr as-is, field names as given. The only
-server-side step is `SolrUpdateXml`, which rejects any XML root other than `<add>`
-so the indexing tool cannot carry `<delete>` or `<commit>`.
+CSV and Solr update XML go to Solr's own update handlers, field names as given. CSV is
+sent as-is. XML is checked and written out again by `SolrUpdateXml`, which rejects any
+element other than `<add>`, `<doc>` and `<field>` so the indexing tool cannot carry
+`<delete>` or `<commit>`.
 
 ### DTOs
 

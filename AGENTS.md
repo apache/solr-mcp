@@ -196,14 +196,17 @@ sends them in an update request, so it knows each document and can count them:
 - `JsonDocumentCreator`, `MarkdownDocumentCreator` - Format implementations (Jackson, commonmark)
 - `IndexingDocumentCreator` - Orchestrator that delegates to the format-specific creator
 
-**Content-stream path** (CSV, XML): the server sends the payload unchanged as a
+**Content-stream path** (CSV, XML): the server sends the payload as a
 `ContentStreamUpdateRequest` (Solr's term for a raw request body is a *content
 stream*) to Solr's own update handlers (`/update` with `text/csv` or
-`application/xml`); the server does not parse it and field names are used as
-given. The one server-side step is `indexing/SolrUpdateXml`, a
-hardened StAX read of the whole document that rejects any element but `<add>`,
-`<doc>` and `<field>`, because Solr's update grammar also carries `<delete>` and
-`<commit>` on the same endpoint and Solr acts on them inside an `<add>` too. There is no generic-XML mapping; the XML tool takes Solr update XML
+`application/xml`) and field names are used as given. CSV goes unchanged. XML first
+passes through `indexing/SolrUpdateXml`, a hardened StAX read of the whole document
+that rejects any element but `<add>`, `<doc>` and `<field>`, because Solr's update
+grammar also carries `<delete>` and `<commit>` on the same endpoint and Solr acts on
+them inside an `<add>` too. It then writes the block out again from what it parsed, and
+that is what Solr gets: Solr's parser (Woodstox) can find a command where the JDK's sees
+text, so never forward the caller's XML itself. There is no generic-XML mapping; the
+XML tool takes Solr update XML
 (`<add><doc><field name="...">`). All four tools return an `IndexingResult`
 (`collection`, `format`). On the document path it also carries
 `documentsSubmitted`, `documentsIndexed`, `fieldNames` (up to 50 field names of the
@@ -318,7 +321,7 @@ buildpacks (`bootBuildImage -Pnative`). Key configuration:
   (`JsonResponseParser`, chosen in #55 so the traffic is readable). Document batches go
   out as XML through `XMLRequestWriter` instead of SolrJ's default `JavaBinRequestWriter`;
   the writer only serializes `UpdateRequest`s, which `index-json-documents` and
-  `index-markdown-documents` send. The CSV and XML tools post their payload as given, and
+  `index-markdown-documents` send. The CSV and XML tools post their payload as text, and
   every other request carries its own body. Neither choice is a native-image requirement:
   SolrJ's JavaBin classes use no reflection, and `JavaBinResponseParser` passes
   `nativeTest -Pnative` with no extra hints. XML stays for updates because it is readable
