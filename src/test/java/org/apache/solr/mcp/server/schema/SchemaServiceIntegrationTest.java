@@ -28,6 +28,7 @@ import org.apache.solr.client.solrj.request.SolrQuery;
 import org.apache.solr.client.solrj.request.schema.SchemaRequest;
 import org.apache.solr.client.solrj.response.QueryResponse;
 import org.apache.solr.common.SolrInputDocument;
+import org.apache.solr.common.params.MapSolrParams;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.mcp.server.TestcontainersConfiguration;
 import org.junit.jupiter.api.BeforeEach;
@@ -188,8 +189,13 @@ class SchemaServiceIntegrationTest {
     // For every field, dynamic field and field type, each schema property Solr declares must come
     // through with the same value, and an undeclared one must stay absent. A field keeps its type,
     // a field type its class as className and every other scalar attribute in parameters. Other
-    // attributes outside the contract are dropped on purpose and not compared.
-    NamedList<Object> raw = solrClient.request(new SchemaRequest(), TEST_COLLECTION);
+    // attributes outside the contract are dropped on purpose and not compared. meta, the schema's
+    // descriptions of itself and its elements, is compared whole: on Solr 10.2+ _default ships it
+    // (SOLR-18703), and before that both sides have none.
+    NamedList<Object> raw =
+        solrClient.request(
+            new SchemaRequest(new MapSolrParams(Map.of("includeMetadata", "true"))),
+            TEST_COLLECTION);
     TypeReference<Map<String, Object>> asMap = new TypeReference<>() {};
     Map<String, Object> solr =
         jsonMapper.readValue(jsonMapper.writeValueAsString(raw.get("schema")), asMap);
@@ -206,6 +212,7 @@ class SchemaServiceIntegrationTest {
         Map<?, ?> actual = (Map<?, ?>) fromTool.get(i);
         String where = section + " " + expected.get("name");
         assertEquals(expected.get("name"), actual.get("name"), section);
+        assertEquals(expected.get("meta"), actual.get("meta"), where + ".meta");
         for (String property : CollectionSchema.SCHEMA_PROPERTIES) {
           assertEquals(expected.get(property), actual.get(property), where + "." + property);
         }
@@ -218,6 +225,7 @@ class SchemaServiceIntegrationTest {
       }
     }
     assertEquals(solr.get("uniqueKey"), tool.get("uniqueKey"));
+    assertEquals(solr.get("meta"), tool.get("meta"), "schema meta");
   }
 
   /** Each scalar attribute of a Solr field type that the contract does not name is a parameter. */

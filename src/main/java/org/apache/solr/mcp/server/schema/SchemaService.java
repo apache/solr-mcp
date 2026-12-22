@@ -31,7 +31,10 @@ import org.apache.solr.client.solrj.request.schema.AnalyzerDefinition;
 import org.apache.solr.client.solrj.request.schema.FieldTypeDefinition;
 import org.apache.solr.client.solrj.request.schema.SchemaRequest;
 import org.apache.solr.client.solrj.response.LukeResponse;
+import org.apache.solr.client.solrj.response.schema.SchemaResponse;
 import org.apache.solr.common.luke.FieldFlag;
+import org.apache.solr.common.params.MapSolrParams;
+import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.mcp.server.security.McpAuthorities;
 import org.apache.solr.mcp.server.util.McpResults;
 import org.apache.solr.mcp.server.util.PromptArguments;
@@ -155,6 +158,14 @@ public class SchemaService {
    */
   private static final String DESIGN_SCHEMA_PROMPT_DESCRIPTION =
       "Guides the assistant through inspecting an existing Solr schema, choosing appropriate field types, and applying additive schema changes via the Schema API.";
+
+  /**
+   * Asks the Schema API for the {@code meta} of the schema and its elements (SOLR-18680, Solr
+   * 10.2+); without it Solr leaves metadata out. Older Solr ignores the parameter. SolrJ 10.1 has
+   * no setter or constant for it.
+   */
+  private static final SolrParams INCLUDE_METADATA =
+      new MapSolrParams(Map.of("includeMetadata", "true"));
 
   /**
    * The fixed error text of {@code solr://{collection}/schema} for any failure but a missing
@@ -317,18 +328,20 @@ public class SchemaService {
           A property a field does not declare is inherited from its field type; check that \
           type in fieldTypes. \
           Use this before add-fields or add-field-types to see what is already defined. \
+          On Solr 10.2+ the schema, a field or a field type may carry a meta object that \
+          describes it, such as dc:description; read it to learn what a field holds. \
           It does not say which fields hold data or which dynamic fields are in use; to \
           choose fields for search, call list-fields instead. Returns name, version, \
           uniqueKey (the document id field), fieldTypes, fields, dynamicFields and \
           copyFields.""",
       generateOutputSchema = true)
   public CollectionSchema getSchema(String collection) {
-    return CollectionSchema.fromSolr(
+    SchemaResponse response =
         SolrCalls.call(
-                GET_SCHEMA_FAILED,
-                SolrCalls.collectionNotFound(collection),
-                () -> new SchemaRequest().process(solrClient, collection))
-            .getSchemaRepresentation());
+            GET_SCHEMA_FAILED,
+            SolrCalls.collectionNotFound(collection),
+            () -> new SchemaRequest(INCLUDE_METADATA).process(solrClient, collection));
+    return CollectionSchema.fromSolr(response.getSchemaRepresentation(), response.getResponse());
   }
 
   /**
