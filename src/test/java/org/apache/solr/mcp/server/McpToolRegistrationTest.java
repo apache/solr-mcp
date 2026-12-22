@@ -23,19 +23,28 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.apache.solr.mcp.server.alias.AliasService;
 import org.apache.solr.mcp.server.cluster.ClusterService;
 import org.apache.solr.mcp.server.collection.CollectionService;
 import org.apache.solr.mcp.server.indexing.IndexingService;
 import org.apache.solr.mcp.server.schema.SchemaService;
 import org.apache.solr.mcp.server.search.SearchService;
+import org.apache.solr.mcp.server.security.McpAuthorities;
 import org.apache.solr.mcp.server.util.PromptNames;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.DisabledInNativeImage;
 import org.springframework.ai.mcp.annotation.McpComplete;
 import org.springframework.ai.mcp.annotation.McpPrompt;
 import org.springframework.ai.mcp.annotation.McpResource;
 import org.springframework.ai.mcp.annotation.McpTool;
 import org.springframework.ai.mcp.annotation.McpToolParam;
+import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
 import org.springframework.security.access.prepost.PreAuthorize;
 
 /**
@@ -283,40 +292,148 @@ class McpToolRegistrationTest {
     }
   }
 
+  /** The annotations that make a method an MCP entry point. */
+  private static final List<Class<? extends Annotation>> MCP_ANNOTATIONS =
+      List.of(McpTool.class, McpResource.class, McpPrompt.class, McpComplete.class);
+
   /**
-   * Invariant: every public MCP entry point — tool, resource, prompt, or completion — must carry
-   * {@code @PreAuthorize}. Annotating a shared helper is not sufficient because Spring's
-   * proxy-based method security is bypassed by self-invocation, so each MCP-visible method must be
-   * gated independently.
-   *
-   * <p>Adding a new {@code @Mcp*} method without {@code @PreAuthorize} fails this test, surfacing
-   * the omission in CI rather than relying on reviewer memory.
+   * The classes whose MCP entry points {@link #everyMcpEndpointRequiresItsScope} checks. {@link
+   * #everyClassWithAnMcpEndpointIsScopeChecked} keeps the list complete.
+   */
+  private static final List<Class<?>> MCP_ENDPOINT_CLASSES =
+      List.of(
+          CollectionService.class,
+          SchemaService.class,
+          SearchService.class,
+          IndexingService.class,
+          AliasService.class,
+          ClusterService.class);
+
+  /**
+   * Every class in the server with an MCP entry point is in {@link #MCP_ENDPOINT_CLASSES}, so an
+   * endpoint in a new class cannot escape the scope check. Classpath scanning reads class files,
+   * which a native image does not carry, so this runs on the JVM only; the scope check itself runs
+   * in both.
    */
   @Test
-  void everyMcpEndpointIsPreAuthorized() {
-    List<Class<? extends Annotation>> mcpAnnotations =
-        List.of(McpTool.class, McpResource.class, McpPrompt.class, McpComplete.class);
+  @DisabledInNativeImage
+  void everyClassWithAnMcpEndpointIsScopeChecked() {
+    ClassPathScanningCandidateComponentProvider scanner =
+        new ClassPathScanningCandidateComponentProvider(false);
+    scanner.addIncludeFilter(
+        (metadataReader, metadataReaderFactory) ->
+            MCP_ANNOTATIONS.stream()
+                .anyMatch(
+                    annotation ->
+                        metadataReader
+                            .getAnnotationMetadata()
+                            .hasAnnotatedMethods(annotation.getName())));
 
-    List<String> violations =
-        Stream.of(
-                CollectionService.class,
-                SchemaService.class,
-                SearchService.class,
-                IndexingService.class,
-                ClusterService.class)
+    Set<String> scanned =
+        scanner.findCandidateComponents(Main.class.getPackageName()).stream()
+            .map(definition -> Objects.requireNonNull(definition.getBeanClassName()))
+            .collect(Collectors.toCollection(TreeSet::new));
+    Set<String> checked =
+        MCP_ENDPOINT_CLASSES.stream()
+            .map(Class::getName)
+            .collect(Collectors.toCollection(TreeSet::new));
+
+    assertEquals(
+        checked,
+        scanned,
+        "Every class with an @McpTool, @McpResource, @McpPrompt or @McpComplete method must be in"
+            + " MCP_ENDPOINT_CLASSES, so its endpoints get a scope check");
+  }
+
+  private static final Map<String, String> EXPECTED_ENDPOINT_SCOPES =
+      Map.ofEntries(
+          // SearchService
+          Map.entry("SearchService#search", McpAuthorities.READ),
+          Map.entry("SearchService#searchCollectionPrompt", McpAuthorities.READ),
+
+          // CollectionService
+          Map.entry("CollectionService#getCollectionsResource", McpAuthorities.READ),
+          Map.entry("CollectionService#completeCollection", McpAuthorities.READ),
+          Map.entry("CollectionService#completeSearchCollectionPromptArg", McpAuthorities.READ),
+          Map.entry("CollectionService#completeIndexDataPromptArg", McpAuthorities.READ),
+          Map.entry("CollectionService#completeViewSchemaPromptArg", McpAuthorities.READ),
+          Map.entry("CollectionService#completeDesignSchemaPromptArg", McpAuthorities.READ),
+          Map.entry("CollectionService#listCollections", McpAuthorities.READ),
+          Map.entry("CollectionService#getCollectionStats", McpAuthorities.READ),
+          Map.entry("CollectionService#checkHealth", McpAuthorities.READ),
+          Map.entry("CollectionService#createCollection", McpAuthorities.ADMIN),
+          Map.entry("CollectionService#exploreCollectionsPrompt", McpAuthorities.READ),
+          Map.entry("CollectionService#setupCollectionPrompt", McpAuthorities.READ),
+          Map.entry("CollectionService#completeFieldsResourceCollection", McpAuthorities.READ),
+
+          // IndexingService
+          Map.entry("IndexingService#indexJsonDocuments", McpAuthorities.WRITE),
+          Map.entry("IndexingService#indexCsvDocuments", McpAuthorities.WRITE),
+          Map.entry("IndexingService#indexXmlDocuments", McpAuthorities.WRITE),
+          Map.entry("IndexingService#indexMarkdownDocuments", McpAuthorities.WRITE),
+          Map.entry("IndexingService#indexDataPrompt", McpAuthorities.READ),
+
+          // SchemaService
+          Map.entry("SchemaService#getSchemaResource", McpAuthorities.READ),
+          Map.entry("SchemaService#getSchema", McpAuthorities.READ),
+          Map.entry("SchemaService#addFields", McpAuthorities.ADMIN),
+          Map.entry("SchemaService#addFieldTypes", McpAuthorities.ADMIN),
+          Map.entry("SchemaService#viewSchemaPrompt", McpAuthorities.READ),
+          Map.entry("SchemaService#designSchemaPrompt", McpAuthorities.READ),
+          Map.entry("SchemaService#listFields", McpAuthorities.READ),
+          Map.entry("SchemaService#getFieldsResource", McpAuthorities.READ),
+
+          // AliasService
+          Map.entry("AliasService#listAliases", McpAuthorities.READ),
+          Map.entry("AliasService#createAlias", McpAuthorities.ADMIN),
+          Map.entry("AliasService#deleteAlias", McpAuthorities.ADMIN),
+
+          // ClusterService
+          Map.entry("ClusterService#getClusterStatus", McpAuthorities.READ),
+          Map.entry("ClusterService#listConfigSets", McpAuthorities.READ),
+          Map.entry("ClusterService#getClusterStatusResource", McpAuthorities.READ));
+
+  /**
+   * Invariant: every public MCP entry point — tool, resource, prompt, or completion — must carry
+   * {@code @PreAuthorize} with its exact required scope constant from {@link McpAuthorities}.
+   * Annotating a shared helper is not sufficient because Spring's proxy-based method security is
+   * bypassed by self-invocation, so each MCP-visible method must be gated independently.
+   *
+   * <p>This test asserts that:
+   *
+   * <ol>
+   *   <li>The set of discovered {@code @Mcp*} methods across all service classes exactly equals the
+   *       expected map's keys (no unclassified endpoints).
+   *   <li>Every method's {@code @PreAuthorize} value matches the expected authority constant.
+   * </ol>
+   */
+  @Test
+  void everyMcpEndpointRequiresItsScope() {
+    List<Method> discoveredMethods =
+        MCP_ENDPOINT_CLASSES.stream()
             .flatMap(serviceClass -> Arrays.stream(serviceClass.getDeclaredMethods()))
-            .filter(method -> mcpAnnotations.stream().anyMatch(method::isAnnotationPresent))
-            .filter(method -> !method.isAnnotationPresent(PreAuthorize.class))
-            .map(method -> method.getDeclaringClass().getSimpleName() + "#" + method.getName())
-            .sorted()
+            .filter(method -> MCP_ANNOTATIONS.stream().anyMatch(method::isAnnotationPresent))
             .toList();
 
-    assertTrue(
-        violations.isEmpty(),
-        "Every @McpTool / @McpResource / @McpPrompt / @McpComplete method must declare @PreAuthorize. "
-            + "Self-invocation bypasses the Spring Security proxy, so a shared helper's annotation does not "
-            + "protect the public entry point. Missing on: "
-            + violations);
+    Set<String> discoveredKeys =
+        discoveredMethods.stream()
+            .map(method -> method.getDeclaringClass().getSimpleName() + "#" + method.getName())
+            .collect(Collectors.toSet());
+
+    assertEquals(
+        EXPECTED_ENDPOINT_SCOPES.keySet(),
+        discoveredKeys,
+        "Discovered MCP endpoints must exactly match the expected endpoint set");
+
+    for (Method method : discoveredMethods) {
+      String key = method.getDeclaringClass().getSimpleName() + "#" + method.getName();
+      PreAuthorize preAuthorize = method.getAnnotation(PreAuthorize.class);
+      assertNotNull(preAuthorize, "Method " + key + " is missing @PreAuthorize annotation");
+      assertEquals(
+          EXPECTED_ENDPOINT_SCOPES.get(key),
+          preAuthorize.value(),
+          "Method " + key + " has incorrect @PreAuthorize scope expression");
+    }
   }
 
   // Helper method to extract tool names from a service class
