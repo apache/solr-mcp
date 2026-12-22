@@ -24,6 +24,7 @@ import io.modelcontextprotocol.spec.McpSchema.Role;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.request.LukeRequest;
 import org.apache.solr.client.solrj.request.schema.AnalyzerDefinition;
@@ -117,7 +118,7 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * @see CollectionSchema
  * @see org.apache.solr.client.solrj.request.schema.SchemaRequest
- * @see org.springframework.ai.tool.annotation.Tool
+ * @see McpTool
  */
 @Service
 @Observed
@@ -241,7 +242,7 @@ public class SchemaService {
     } catch (IllegalArgumentException | IllegalStateException _) {
       // SolrCalls' translation of a failed request; SolrCalls has already logged the cause.
       throw ResourceErrors.internalError(SCHEMA_RESOURCE_ERROR);
-    } catch (Exception e) {
+    } catch (RuntimeException e) {
       // Fixed text only: Solr and SolrJ failure text can carry internal host names,
       // URLs and paths. The log is the sole record of the cause.
       logger.error("Failed to get schema for collection: {}", collection, e);
@@ -297,12 +298,6 @@ public class SchemaService {
    * whose message {@link SolrCalls} writes: a hint to call {@code list-collections} for an unknown
    * collection, Solr's reason for a refused request, or a fixed text when Solr denied access or
    * could not be reached.
-   *
-   * <p><strong>Performance Considerations:</strong>
-   *
-   * <p>Schema information is typically cached by Solr and retrieval is generally fast. However, for
-   * applications that frequently access schema information, consider implementing client-side
-   * caching to reduce network overhead.
    *
    * @param collection the name of the Solr collection to retrieve schema information for
    * @return the schema, with the properties the contract names
@@ -361,7 +356,7 @@ public class SchemaService {
     } catch (IllegalArgumentException | IllegalStateException _) {
       // SolrCalls' translation of a failed request; SolrCalls has already logged the cause.
       throw ResourceErrors.internalError(FIELDS_RESOURCE_ERROR);
-    } catch (Exception e) {
+    } catch (RuntimeException e) {
       // Fixed text only, for the same reason as getSchemaResource.
       logger.error("Failed to list fields for collection: {}", collection, e);
       throw ResourceErrors.internalError(FIELDS_RESOURCE_ERROR);
@@ -459,19 +454,13 @@ public class SchemaService {
           List<CollectionSchema.Field> fields) {
     requireCollection(collection);
     requireNonEmpty(fields, "fields");
-
-    List<String> names = new ArrayList<>(fields.size());
-    List<SchemaRequest.Update> updates = new ArrayList<>(fields.size());
-    for (CollectionSchema.Field field : fields) {
-      names.add(requireName(field.name(), "field"));
-      updates.add(new SchemaRequest.AddField(field.toSolr()));
-    }
-
-    SolrCalls.call(
+    return applySchemaUpdates(
+        collection,
         ADD_FIELDS_FAILED,
-        SolrCalls.collectionNotFound(collection),
-        () -> new SchemaRequest.MultiUpdate(updates).process(solrClient, collection));
-    return new SchemaUpdateResult(collection, names);
+        fields,
+        "field",
+        CollectionSchema.Field::name,
+        field -> new SchemaRequest.AddField(field.toSolr()));
   }
 
   /**
@@ -516,16 +505,43 @@ public class SchemaService {
           List<CollectionSchema.FieldType> fieldTypes) {
     requireCollection(collection);
     requireNonEmpty(fieldTypes, "fieldTypes");
-
-    List<String> names = new ArrayList<>(fieldTypes.size());
-    List<SchemaRequest.Update> updates = new ArrayList<>(fieldTypes.size());
-    for (CollectionSchema.FieldType fieldType : fieldTypes) {
-      names.add(requireName(fieldType.name(), "field type"));
-      updates.add(new SchemaRequest.AddFieldType(toFieldTypeDefinition(fieldType)));
-    }
-
-    SolrCalls.call(
+    return applySchemaUpdates(
+        collection,
         ADD_FIELD_TYPES_FAILED,
+        fieldTypes,
+        "field type",
+        CollectionSchema.FieldType::name,
+        fieldType -> new SchemaRequest.AddFieldType(toFieldTypeDefinition(fieldType)));
+  }
+
+  /**
+   * Sends one update per definition as a single {@link SchemaRequest.MultiUpdate}, which Solr
+   * applies all-or-nothing. Every name is checked before anything is sent.
+   *
+   * @param collection target collection
+   * @param operation leads the error text if Solr rejects the batch
+   * @param definitions the caller-supplied definitions
+   * @param kind human-readable noun for the blank-name error
+   * @param nameOf reads a definition's name
+   * @param toUpdate builds the Schema API command for one definition
+   * @param <T> the definition type
+   * @return the collection and the names of the definitions applied
+   */
+  private <T> SchemaUpdateResult applySchemaUpdates(
+      String collection,
+      String operation,
+      List<T> definitions,
+      String kind,
+      Function<T, String> nameOf,
+      Function<T, SchemaRequest.Update> toUpdate) {
+    List<String> names = new ArrayList<>(definitions.size());
+    List<SchemaRequest.Update> updates = new ArrayList<>(definitions.size());
+    for (T definition : definitions) {
+      names.add(requireName(nameOf.apply(definition), kind));
+      updates.add(toUpdate.apply(definition));
+    }
+    SolrCalls.call(
+        operation,
         SolrCalls.collectionNotFound(collection),
         () -> new SchemaRequest.MultiUpdate(updates).process(solrClient, collection));
     return new SchemaUpdateResult(collection, names);
