@@ -32,6 +32,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.event.Level;
+import org.springframework.util.StringUtils;
 
 /**
  * Runs a call to Solr from an MCP tool and turns its failures into errors the client can act on.
@@ -150,6 +151,11 @@ public final class SolrCalls {
 
   static final String BLANK_COLLECTION_NAME = "Collection name must not be blank";
 
+  /** Follows {@link #LIST_COLLECTIONS_HINT} when the name is a comma-separated list. */
+  static final String ALIAS_HINT =
+      " To search several collections at once, use an alias that points to them: list-aliases"
+          + " shows the existing ones and create-alias makes one.";
+
   /** Remediation hint naming the {@code list-collections} tool. */
   public static final String LIST_COLLECTIONS_HINT =
       ". Hint: call list-collections to see available collections.";
@@ -261,8 +267,15 @@ public final class SolrCalls {
     }
     try {
       SolrIdentifierValidator.validateCollectionName(collection);
-    } catch (SolrException e) {
-      throw new NotFoundException(e.getMessage() + LIST_COLLECTIONS_HINT);
+    } catch (SolrException _) {
+      // The hint starts with its own period, and Solr's message ends with one.
+      String rule =
+          StringUtils.trimTrailingCharacter(
+              SolrIdentifierValidator.getIdentifierMessage(
+                  SolrIdentifierValidator.IdentifierType.COLLECTION, collection),
+              '.');
+      String aliasHint = collection.contains(",") ? ALIAS_HINT : "";
+      throw new NotFoundException(rule + LIST_COLLECTIONS_HINT + aliasHint);
     }
   }
 

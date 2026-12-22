@@ -547,4 +547,22 @@ class SolrCallsTest {
     assertThat(SolrCalls.collectionNotFound("books"))
         .isEqualTo("collection 'books' was not found" + SolrCalls.LIST_COLLECTIONS_HINT);
   }
+
+  @Test
+  void anInvalidCollectionNameStatesTheRuleAndTheHint() {
+    assertThatThrownBy(() -> SolrCalls.requireCollectionName("-bad"))
+        .isInstanceOf(SolrCalls.NotFoundException.class)
+        .hasMessage(
+            "Invalid collection: [-bad]. collection names must consist entirely of periods,"
+                + " underscores, hyphens, and alphanumerics as well as not start with a hyphen"
+                + SolrCalls.LIST_COLLECTIONS_HINT);
+  }
+
+  /** Solr takes a comma-separated list in the path, so a caller may try one; an alias does it. */
+  @Test
+  void aListOfCollectionsIsPointedToAnAlias() {
+    assertThatThrownBy(() -> SolrCalls.requireCollectionName("books,films"))
+        .isInstanceOf(SolrCalls.NotFoundException.class)
+        .hasMessageEndingWith(SolrCalls.LIST_COLLECTIONS_HINT + SolrCalls.ALIAS_HINT);
+  }
 }
