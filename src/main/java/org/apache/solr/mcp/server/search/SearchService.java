@@ -433,6 +433,7 @@ public class SearchService {
                   with a query that starts with {!...} local params. Blank entries are ignored""",
               required = false)
           @Nullable List<String> queryFields) {
+    SolrCalls.requireCollectionName(collection);
 
     final SolrQuery solrQuery = new SolrQuery(SolrQueries.MATCH_ALL);
     // Facet counts are a NamedList that Solr writes as a flat ["term", 5, ...] array by

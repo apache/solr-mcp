@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrServerException;
+import org.apache.solr.client.solrj.util.SolrIdentifierValidator;
 import org.apache.solr.common.SolrErrorWrappingException;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.util.Utils;
@@ -147,6 +148,8 @@ public final class SolrCalls {
   /** Error text for a Solr error with no HTTP status, which SolrJ reports as code 0. */
   static final String UNKNOWN_STATUS_ERROR = "Solr returned an error";
 
+  static final String BLANK_COLLECTION_NAME = "Collection name must not be blank";
+
   /** Remediation hint naming the {@code list-collections} tool. */
   public static final String LIST_COLLECTIONS_HINT =
       ". Hint: call list-collections to see available collections.";
@@ -239,6 +242,27 @@ public final class SolrCalls {
    */
   public static String collectionNotFound(String collection) {
     return "collection '" + collection + "' was not found" + LIST_COLLECTIONS_HINT;
+  }
+
+  /**
+   * Checks a collection name before it is used in a request path. SolrJ joins the name into the
+   * request URL unescaped, so a name holding {@code /} and {@code ?} would replace the path and
+   * parameters of the request, and a read-only tool could then send any admin command. Every tool
+   * that passes a caller's collection name to {@link org.apache.solr.client.solrj.SolrClient} calls
+   * this first. Names sent as request parameters are escaped and do not need it.
+   *
+   * @param collection the collection or alias name the client supplied
+   * @throws IllegalArgumentException if the name is blank or is not one Solr allows
+   */
+  public static void requireCollectionName(String collection) {
+    if (collection.isBlank()) {
+      throw new IllegalArgumentException(BLANK_COLLECTION_NAME);
+    }
+    try {
+      SolrIdentifierValidator.validateCollectionName(collection);
+    } catch (SolrException e) {
+      throw new IllegalArgumentException(e.getMessage() + LIST_COLLECTIONS_HINT);
+    }
   }
 
   /**

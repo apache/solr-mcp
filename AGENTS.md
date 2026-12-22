@@ -201,9 +201,9 @@ sends them in an update request, so it knows each document and can count them:
 stream*) to Solr's own update handlers (`/update` with `text/csv` or
 `application/xml`); the server does not parse it and field names are used as
 given. The one server-side step is `indexing/SolrUpdateXml`, a
-hardened StAX read up to the root element that rejects anything but an `<add>`
-block, because Solr's update grammar also carries `<delete>` and `<commit>` on the
-same endpoint. There is no generic-XML mapping; the XML tool takes Solr update XML
+hardened StAX read of the whole document that rejects any element but `<add>`,
+`<doc>` and `<field>`, because Solr's update grammar also carries `<delete>` and
+`<commit>` on the same endpoint and Solr acts on them inside an `<add>` too. There is no generic-XML mapping; the XML tool takes Solr update XML
 (`<add><doc><field name="...">`). All four tools return an `IndexingResult`
 (`collection`, `format`). On the document path it also carries
 `documentsSubmitted`, `documentsIndexed`, `fieldNames` (up to 50 field names of the

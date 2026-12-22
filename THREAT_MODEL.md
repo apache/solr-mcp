@@ -246,10 +246,10 @@ trust table:
 | transport (HTTP) | `Authorization` bearer JWT | **yes** | server validates sig/iss/exp/aud (default posture) |
 | transport (HTTP) | `Origin` header | **yes** | CORS allowlist (no wildcard+credentials) |
 | transport (STDIO) | stdin JSON-RPC frame | only parent process | OS-user trust; no in-process check |
-| `search` | `collection` | **yes** | used only as a path segment against the fixed `SOLR_URL` base; **cannot redirect to another host**. What a path reaches *within* that Solr is the backend's authorization call. *(maintainer — Q-collection.)* |
+| `search` | `collection` | **yes** | joined into the request path under the fixed `SOLR_URL` base; **cannot redirect to another host**. Every tool that does so first checks it against Solr's own identifier rule (letters, digits, `.`, `_`, `-`, no leading `-`), so it cannot add a path or parameters and reach another Solr API. *(maintainer — Q-collection.)* |
 | `search` | `query` (`q`), `filterQueries` (`fq`), `queryFields` (`qf`) | **yes** | passed into `SolrQuery`; Solr query-parser semantics apply — Q-queryinj |
 | `search` | `facetFields`, `sortClauses`, `start`, `rows`, `fields` (`fl`) | **yes** | forwarded to Solr; `rows` unbounded? — Q-resource |
-| `index-*` | `collection`, `json`/`csv`/`xml` body | **yes** | JSON parsed then written; CSV and XML forwarded to Solr's own update handlers after a hardened StAX check that the XML is an `<add>` block, so `<delete>`/`<commit>` cannot ride on the indexing tool *(documented)* |
+| `index-*` | `collection`, `json`/`csv`/`xml` body | **yes** | JSON parsed then written; CSV and XML forwarded to Solr's own update handlers after a hardened StAX check of the whole document that allows only `<add>`, `<doc>` and `<field>` elements, so `<delete>`/`<commit>` cannot ride on the indexing tool, inside an `<add>` included *(documented)* |
 | `create-collection` | `name`, `configSet`, `numShards`, `replicationFactor` | **yes** | issues `CollectionAdminRequest.createCollection` to backend — Q-adminexposure |
 | `add-fields` / `add-field-types` | `collection`, field/type defs | **yes** | additive schema change (existing fields cannot be modified per README) |
 | config (startup only) | `SOLR_URL`, `SOLR_USERNAME`, `SOLR_PASSWORD` | **no — deployer config** | never wire from a tool argument *(documented)* |
@@ -573,10 +573,12 @@ into the body above; the corresponding claims now carry *(maintainer)* tags.
   closed on the rationale that such hardening belongs in Solr/SolrJ. (§6/§9/§11a.)
 - **Q-collection.** Can `collection` traverse paths or escape to another host? →
   **Confirmed: no host escape.** The base URL is fixed at startup from
-  `SOLR_URL`; `collection` is used only as a path segment against it. The server
-  does not validate the string further — what a given path reaches *within* that
-  Solr is the backend's authorization call, consistent with the #122/#127
-  position. (§6.)
+  `SOLR_URL`. **Path escape within that Solr: prevented by the server.** SolrJ
+  joins the name into the URL unescaped, so an unchecked name could turn a
+  `solr:read` call into any admin command, run with the server's Solr
+  credentials; that would bypass the per-tool scopes, which the backend cannot
+  see. The server therefore checks the name with SolrJ's
+  `SolrIdentifierValidator` before it is used in a path. (§6.)
 
 **Wave 3 — backend, resources, telemetry — ANSWERED**
 

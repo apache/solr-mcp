@@ -17,7 +17,9 @@
 package org.apache.solr.mcp.server.indexing;
 
 import java.io.StringReader;
+import java.util.Set;
 import javax.xml.stream.XMLInputFactory;
+import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.XMLStreamReader;
 import org.apache.solr.mcp.server.indexing.documentcreator.DocumentProcessingException;
@@ -26,8 +28,9 @@ import org.springframework.util.xml.StaxUtils;
 /**
  * Keeps the XML indexing tool to Solr {@code <add>} blocks. Solr's update XML grammar is a command
  * language: {@code <delete>}, {@code <commit>}, {@code <optimize>} and {@code <rollback>} go to the
- * same endpoint as {@code <add>}, so a tool that streamed blindly would let an indexing call delete
- * a collection. The payload itself is streamed unchanged; Solr parses it.
+ * same endpoint as {@code <add>}, and Solr acts on them wherever they appear, inside an {@code
+ * <add>} included. So the whole document is checked, not only its root. The payload itself is
+ * streamed unchanged; Solr parses it.
  */
 final class SolrUpdateXml {
 
@@ -40,14 +43,19 @@ final class SolrUpdateXml {
    */
   private static final XMLInputFactory INPUT_FACTORY = StaxUtils.createDefensiveInputFactory();
 
+  private static final String ADD = "add";
+
+  /** The elements that make up an {@code <add>} block; anything else is a command or a mistake. */
+  private static final Set<String> ALLOWED_ELEMENTS = Set.of(ADD, "doc", "field");
+
   private SolrUpdateXml() {}
 
   /**
-   * Reads {@code xml} with a hardened StAX parser (no DTD, no external entities) up to its root
-   * element and checks that the root is {@code <add>}.
+   * Reads all of {@code xml} with a hardened StAX parser (no DTD, no external entities) and checks
+   * that it is one {@code <add>} block and nothing else.
    *
-   * @throws DocumentProcessingException if the input is blank, carries a DOCTYPE, has no root
-   *     element, or is rooted at anything but {@code <add>}
+   * @throws DocumentProcessingException if the input is blank, is not well-formed, carries a
+   *     DOCTYPE, or holds any element other than {@code <add>}, {@code <doc>} and {@code <field>}
    */
   static void requireAddBlock(String xml) {
     if (xml.isBlank()) {
@@ -59,13 +67,14 @@ final class SolrUpdateXml {
         // nextTag() skips the prolog, comments and whitespace and throws on
         // anything else before the root, a DOCTYPE included.
         reader.nextTag();
-        String root = reader.getLocalName();
-        if (!"add".equals(root)) {
-          throw new DocumentProcessingException(
-              "XML input must be a Solr <add> block containing <doc>"
-                  + " elements; <"
-                  + root
-                  + "> is not accepted by this tool");
+        if (!ADD.equals(reader.getLocalName())) {
+          throw notAccepted(reader.getLocalName());
+        }
+        while (reader.hasNext()) {
+          if (reader.next() == XMLStreamConstants.START_ELEMENT
+              && !ALLOWED_ELEMENTS.contains(reader.getLocalName())) {
+            throw notAccepted(reader.getLocalName());
+          }
         }
       } finally {
         reader.close();
@@ -73,5 +82,13 @@ final class SolrUpdateXml {
     } catch (XMLStreamException e) {
       throw new DocumentProcessingException("Failed to parse XML document", e);
     }
+  }
+
+  private static DocumentProcessingException notAccepted(String element) {
+    return new DocumentProcessingException(
+        "XML input must be a Solr <add> block containing <doc>"
+            + " elements; <"
+            + element
+            + "> is not accepted by this tool");
   }
 }

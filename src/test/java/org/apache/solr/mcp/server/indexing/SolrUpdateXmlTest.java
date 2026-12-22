@@ -22,6 +22,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.util.List;
 import org.apache.solr.mcp.server.indexing.documentcreator.DocumentProcessingException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Solr's update XML grammar carries {@code <delete>}, {@code <commit>} and {@code <optimize>} on
@@ -83,5 +85,32 @@ class SolrUpdateXmlTest {
         .hasMessage("XML input cannot be empty");
     assertThatThrownBy(() -> SolrUpdateXml.requireAddBlock("not xml at all"))
         .isInstanceOf(DocumentProcessingException.class);
+  }
+
+  /** Solr acts on a command wherever it appears, so the check cannot stop at the root. */
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "<add><delete><query>*:*</query></delete></add>",
+        "<add><doc><field name='id'>1</field></doc><delete><id>1</id></delete></add>",
+        "<add xmlns:x='urn:x'><x:delete><id>1</id></x:delete></add>",
+        "<add><commit/></add>",
+        "<add><rollback/></add>",
+        "<add><doc><optimize/></doc></add>",
+        "<add></add><delete><query>*:*</query></delete>"
+      })
+  void aCommandAnywhereInTheDocumentIsRejected(String xml) {
+    assertThatThrownBy(() -> SolrUpdateXml.requireAddBlock(xml))
+        .isInstanceOf(DocumentProcessingException.class);
+  }
+
+  @Test
+  void nestedDocumentsAndCommandsQuotedAsTextAreAccepted() {
+    assertThatCode(
+            () ->
+                SolrUpdateXml.requireAddBlock(
+                    "<add><doc><field name='kids'><doc><field name='id'>2</field></doc></field>"
+                        + "<field name='t'><![CDATA[<delete/>]]> &lt;delete/&gt;</field></doc></add>"))
+        .doesNotThrowAnyException();
   }
 }

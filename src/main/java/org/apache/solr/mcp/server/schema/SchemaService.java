@@ -323,6 +323,7 @@ public class SchemaService {
           copyFields.""",
       generateOutputSchema = true)
   public CollectionSchema getSchema(String collection) {
+    SolrCalls.requireCollectionName(collection);
     return CollectionSchema.fromSolr(
         SolrCalls.call(
                 GET_SCHEMA_FAILED,
@@ -406,7 +407,7 @@ public class SchemaService {
           fields and counts of one shard only.""")
   public List<IndexedField> listFields(
       @McpToolParam(description = COLLECTION_PARAM_DESCRIPTION) String collection) {
-    requireCollection(collection);
+    SolrCalls.requireCollectionName(collection);
 
     LukeRequest lukeRequest = new LukeRequest();
     lukeRequest.setNumTerms(0);
@@ -457,7 +458,7 @@ public class SchemaService {
       @McpToolParam(description = COLLECTION_PARAM_DESCRIPTION) String collection,
       @McpToolParam(description = "The fields to add, in the shape get-schema reports")
           List<CollectionSchema.Field> fields) {
-    requireCollection(collection);
+    SolrCalls.requireCollectionName(collection);
     requireNonEmpty(fields, "fields");
     return applySchemaUpdates(
         collection,
@@ -510,7 +511,7 @@ public class SchemaService {
       @McpToolParam(description = COLLECTION_PARAM_DESCRIPTION) String collection,
       @McpToolParam(description = "The field types to add, in the shape get-schema reports")
           List<CollectionSchema.FieldType> fieldTypes) {
-    requireCollection(collection);
+    SolrCalls.requireCollectionName(collection);
     requireNonEmpty(fieldTypes, "fieldTypes");
     return applySchemaUpdates(
         collection,
@@ -597,12 +598,6 @@ public class SchemaService {
           analyzer.filterList().stream().map(CollectionSchema.AnalyzerComponent::toSolr).toList());
     }
     return definition;
-  }
-
-  private static void requireCollection(String collection) {
-    if (collection.isBlank()) {
-      throw new IllegalArgumentException("Collection name must not be blank");
-    }
   }
 
   private static void requireNonEmpty(List<?> list, String name) {

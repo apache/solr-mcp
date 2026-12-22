@@ -851,6 +851,11 @@ class IndexingServiceIntegrationTest {
         () ->
             indexingService.indexXmlDocuments(
                 COLLECTION_NAME, "<delete><id>xml-001</id></delete>"));
+    assertThrows(
+        DocumentProcessingException.class,
+        () ->
+            indexingService.indexXmlDocuments(
+                COLLECTION_NAME, "<add><delete><id>xml-001</id></delete></add>"));
     assertEquals(
         1,
         solrClient.query(COLLECTION_NAME, new SolrQuery("id:xml-001")).getResults().getNumFound());
