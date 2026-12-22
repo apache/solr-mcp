@@ -307,11 +307,17 @@ public abstract class McpContractConformanceTestBase {
     }
   }
 
-  /** A resource of a collection that does not exist is a JSON-RPC error naming the hint. */
+  /**
+   * A resource of a collection that does not exist is a JSON-RPC error naming the hint. A name Solr
+   * does not allow, such as one with a leading hyphen, is a collection that cannot exist.
+   */
   @TestFactory
   Stream<DynamicTest> everyCollectionResourceOfAMissingCollectionIsNotFound() {
-    return Stream.of("schema", "fields")
-        .map(resource -> "solr://" + McpToolFailures.MISSING_COLLECTION + "/" + resource)
+    return Stream.of(McpToolFailures.MISSING_COLLECTION, "-not-a-name")
+        .flatMap(
+            collection ->
+                Stream.of("schema", "fields")
+                    .map(resource -> "solr://" + collection + "/" + resource))
         .map(
             uri ->
                 DynamicTest.dynamicTest(

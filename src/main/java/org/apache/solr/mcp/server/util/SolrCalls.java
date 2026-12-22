@@ -208,9 +208,9 @@ public final class SolrCalls {
   }
 
   /**
-   * The translation of a Solr 404: what the call named does not exist. It is an {@link
-   * IllegalArgumentException}, so a tool reports it like any other refused request, while a
-   * resource can tell it apart and report the MCP not-found error.
+   * What the call named does not exist: the translation of a Solr 404, or a collection name Solr
+   * does not allow. It is an {@link IllegalArgumentException}, so a tool reports it like any other
+   * refused request, while a resource can tell it apart and report the MCP not-found error.
    */
   public static final class NotFoundException extends IllegalArgumentException {
 
@@ -252,16 +252,17 @@ public final class SolrCalls {
    * this first. Names sent as request parameters are escaped and do not need it.
    *
    * @param collection the collection or alias name the client supplied
-   * @throws IllegalArgumentException if the name is blank or is not one Solr allows
+   * @throws NotFoundException if the name is blank or is not one Solr allows: no such collection
+   *     can exist, so a resource reports it like any other missing collection
    */
   public static void requireCollectionName(String collection) {
     if (collection.isBlank()) {
-      throw new IllegalArgumentException(BLANK_COLLECTION_NAME);
+      throw new NotFoundException(BLANK_COLLECTION_NAME);
     }
     try {
       SolrIdentifierValidator.validateCollectionName(collection);
     } catch (SolrException e) {
-      throw new IllegalArgumentException(e.getMessage() + LIST_COLLECTIONS_HINT);
+      throw new NotFoundException(e.getMessage() + LIST_COLLECTIONS_HINT);
     }
   }
 
