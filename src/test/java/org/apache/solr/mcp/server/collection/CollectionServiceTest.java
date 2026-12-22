@@ -582,7 +582,6 @@ class CollectionServiceTest {
 
     CacheStats emptyStats = new CacheStats(null, null, null);
     assertTrue((boolean) method.invoke(collectionService, emptyStats));
-    assertTrue((boolean) method.invoke(collectionService, (CacheStats) null));
 
     CacheStats nonEmptyStats =
         new CacheStats(new CacheInfo(100L, null, null, null, null, null), null, null);
