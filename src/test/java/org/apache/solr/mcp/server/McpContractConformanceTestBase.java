@@ -25,6 +25,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
@@ -220,7 +221,9 @@ public abstract class McpContractConformanceTestBase {
    */
   @SuppressWarnings("unchecked")
   private void assertConforms(String tool) throws Exception {
-    Map<String, Object> result = callTool(tool, SAMPLE_ARGUMENTS.get(tool));
+    Map<String, Object> arguments =
+        Objects.requireNonNull(SAMPLE_ARGUMENTS.get(tool), () -> "no sample arguments for " + tool);
+    Map<String, Object> result = callTool(tool, arguments);
     assertNotEquals(Boolean.TRUE, result.get("isError"), () -> tool + " failed: " + result);
 
     Map<?, ?> structured =
@@ -272,7 +275,10 @@ public abstract class McpContractConformanceTestBase {
                         () ->
                             McpToolFailures.assertReportsFailure(
                                 tool,
-                                callTool(tool, McpToolFailures.MISSING_TARGET_ARGUMENTS.get(tool)),
+                                callTool(
+                                    tool,
+                                    Objects.requireNonNull(
+                                        McpToolFailures.MISSING_TARGET_ARGUMENTS.get(tool))),
                                 COLLECTION_NOT_FOUND,
                                 McpToolFailures.missingTargetText(tool))));
   }

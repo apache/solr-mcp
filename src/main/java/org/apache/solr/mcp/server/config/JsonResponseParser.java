@@ -83,6 +83,8 @@ class JsonResponseParser extends ResponseParser {
     return CONTENT_TYPES;
   }
 
+  // SolrJ declares NamedList<Object>, but a JSON null becomes a null value here.
+  @SuppressWarnings("NullAway")
   @Override
   public NamedList<@Nullable Object> processResponse(InputStream body, String encoding) {
     try {

@@ -105,6 +105,7 @@ class ConferenceEndToEndIntegrationTest {
     assertTrue(response.numFound() > 0, "Should find workshop sessions");
     for (SearchResponse.SearchHit hit : response.documents()) {
       Object track = hit.fields().get("track");
+      assertNotNull(track, "Every hit should have a track");
       String trackValue =
           track instanceof List ? ((List<?>) track).get(0).toString() : track.toString();
       assertEquals("Workshop", trackValue, "All results should be workshops");
@@ -119,6 +120,7 @@ class ConferenceEndToEndIntegrationTest {
     assertTrue(response.numFound() > 0, "Should find sessions with 'Spring' in the title");
     for (SearchResponse.SearchHit hit : response.documents()) {
       Object title = hit.fields().get("title");
+      assertNotNull(title, "Every hit should have a title");
       String titleValue =
           title instanceof List ? ((List<?>) title).get(0).toString() : title.toString();
       assertTrue(

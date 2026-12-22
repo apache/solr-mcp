@@ -251,12 +251,21 @@ class CollectionServiceIntegrationTest {
     // The handler counters are cumulative. Two calls with no traffic in between must report the
     // same /select request count; a probe query inside the tool would add one each time.
     searchService.search(TEST_COLLECTION, "*:*", null, null, null, 0, 1); // /select has a counter
-    Long first =
-        collectionService.getCollectionStats(TEST_COLLECTION).handlers().selectHandler().requests();
-    Long second =
-        collectionService.getCollectionStats(TEST_COLLECTION).handlers().selectHandler().requests();
+    long first = selectHandlerRequests();
+    long second = selectHandlerRequests();
 
     assertEquals(first, second);
+  }
+
+  /** The /select request count the tool reports, failing if any part of it is missing. */
+  private long selectHandlerRequests() {
+    HandlerStats handlers = collectionService.getCollectionStats(TEST_COLLECTION).handlers();
+    assertNotNull(handlers, "handler stats should be reported");
+    HandlerInfo selectHandler = handlers.selectHandler();
+    assertNotNull(selectHandler, "/select should be reported");
+    Long requests = selectHandler.requests();
+    assertNotNull(requests, "/select should have a request count");
+    return requests;
   }
 
   @Test

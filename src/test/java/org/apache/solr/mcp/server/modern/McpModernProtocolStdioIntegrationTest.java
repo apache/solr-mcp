@@ -19,6 +19,7 @@ package org.apache.solr.mcp.server.modern;
 import static org.apache.solr.mcp.server.modern.ModernMcpRequests.PROTOCOL_VERSION;
 import static org.apache.solr.mcp.server.modern.ModernMcpRequests.firstText;
 import static org.apache.solr.mcp.server.modern.ModernMcpRequests.request;
+import static org.apache.solr.mcp.server.modern.ModernMcpRequests.required;
 import static org.apache.solr.mcp.server.modern.ModernMcpRequests.result;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -124,7 +125,6 @@ class McpModernProtocolStdioIntegrationTest {
    * request got a random answer (or none); see {@code ModernStdioTransportConfiguration}.
    */
   @Test
-  @SuppressWarnings("unchecked")
   void firstRequestRightAfterLaunchThenDiscoverAndList() throws Exception {
     Map<String, Object> collections =
         send(
@@ -139,8 +139,7 @@ class McpModernProtocolStdioIntegrationTest {
     Map<String, Object> discover = send("server/discover", Map.of());
     assertEquals(List.of(PROTOCOL_VERSION), discover.get("supportedVersions"));
 
-    List<Map<String, Object>> tools =
-        (List<Map<String, Object>>) send("tools/list", Map.of()).get("tools");
+    List<Map<String, Object>> tools = required(send("tools/list", Map.of()), "tools");
     assertTrue(tools.stream().anyMatch(tool -> "search".equals(tool.get("name"))));
   }
 }

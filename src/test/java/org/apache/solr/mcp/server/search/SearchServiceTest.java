@@ -53,6 +53,7 @@ import org.apache.solr.common.SolrException;
 import org.apache.solr.common.luke.FieldFlag;
 import org.apache.solr.common.util.NamedList;
 import org.apache.solr.mcp.server.util.SolrCalls;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledInNativeImage;
 import org.mockito.ArgumentCaptor;
@@ -89,7 +90,8 @@ class SearchServiceTest {
 
   /** A service whose client answers every query with {@code documents} and {@code facets}. */
   private static SearchService serviceReturning(
-      String uniqueKey, SolrDocumentList documents, List<FacetField> facets) throws Exception {
+      String uniqueKey, SolrDocumentList documents, @Nullable List<FacetField> facets)
+      throws Exception {
     SolrClient client = solrClientWithUniqueKey(uniqueKey);
     QueryResponse response = mock(QueryResponse.class);
     when(response.getResults()).thenReturn(documents);
@@ -231,7 +233,7 @@ class SearchServiceTest {
         assertThrows(
             IllegalArgumentException.class,
             () -> localService.search("test_collection", null, null, null, sort, null, null));
-    assertTrue(e.getMessage().contains("'asc' or 'desc'"));
+    assertThat(e).hasMessageContaining("'asc' or 'desc'");
   }
 
   /** The request URL SolrJ quotes in a {@link RemoteSolrException}; it must never be returned. */
@@ -262,12 +264,10 @@ class SearchServiceTest {
                       "test_collection", "*:*", null, List.of("platform"), null, null, null));
       for (String sensitive :
           List.of("private-token", "internal-solr", "/private/config", "java.util.ArrayList")) {
-        assertFalse(e.getMessage().contains(sensitive), e::getMessage);
+        assertThat(e).hasMessageNotContaining(sensitive);
       }
-      assertTrue(e.getMessage().startsWith(SearchService.SEARCH_FAILED), e::getMessage);
-      assertTrue(
-          e.getMessage().contains("operator") || e.getMessage().contains("list-fields"),
-          e::getMessage);
+      assertThat(e).hasMessageStartingWith(SearchService.SEARCH_FAILED);
+      assertThat(e.getMessage()).containsAnyOf("operator", "list-fields");
       assertNull(e.getCause(), "MCP must not unwrap a raw backend failure");
       assertInstanceOf(IllegalStateException.class, e);
     }
@@ -287,9 +287,10 @@ class SearchServiceTest {
         assertThrows(
             Exception.class,
             () -> localService.search("test_collection", "*:*", null, null, null, null, null));
-    assertTrue(e.getMessage().contains("Could not read <url>"), e::getMessage);
-    assertFalse(e.getMessage().contains("internal-solr"), e::getMessage);
-    assertFalse(e.getMessage().contains("Error from server at"), e::getMessage);
+    assertThat(e)
+        .hasMessageContaining("Could not read <url>")
+        .hasMessageNotContaining("internal-solr")
+        .hasMessageNotContaining("Error from server at");
     assertNull(e.getCause(), "MCP must not unwrap a raw Solr failure");
   }
 
@@ -309,10 +310,11 @@ class SearchServiceTest {
             IllegalStateException.class,
             () ->
                 localService.search("test_collection", "*:*", null, facetFields, null, null, null));
-    assertFalse(e.getMessage().contains("ClassCastException"));
-    assertFalse(e.getMessage().contains("NamedList"));
-    assertTrue(e.getMessage().contains("facetFields"));
-    assertTrue(e.getMessage().contains("operator"));
+    assertThat(e)
+        .hasMessageNotContaining("ClassCastException")
+        .hasMessageNotContaining("NamedList")
+        .hasMessageContaining("facetFields")
+        .hasMessageContaining("operator");
     assertNull(e.getCause(), "MCP must not unwrap a raw response-conversion failure");
   }
 
@@ -339,12 +341,11 @@ class SearchServiceTest {
         assertThrows(
             IllegalArgumentException.class,
             () -> localService.search("test_collection", "bogus:x", null, null, null, null, null));
-    assertTrue(
-        e.getMessage().contains("undefined field bogus"), "Solr's reason must reach the client");
-    assertFalse(e.getMessage().contains("internal-solr"), e::getMessage);
-    assertTrue(
-        e.getMessage()
-            .contains(SearchService.LIST_FIELDS_HINT_FORMAT.formatted("test_collection")));
+    assertThat(e)
+        .as("Solr's reason must reach the client")
+        .hasMessageContaining("undefined field bogus")
+        .hasMessageNotContaining("internal-solr")
+        .hasMessageContaining(SearchService.LIST_FIELDS_HINT_FORMAT.formatted("test_collection"));
     assertNull(e.getCause(), "MCP must not unwrap a raw Solr failure");
   }
 
@@ -359,9 +360,8 @@ class SearchServiceTest {
         assertThrows(
             IllegalArgumentException.class,
             () -> localService.search("test_collection", "*:*", null, null, sort, null, null));
-    assertTrue(
-        e.getMessage()
-            .contains(SearchService.LIST_FIELDS_HINT_FORMAT.formatted("test_collection")));
+    assertThat(e)
+        .hasMessageContaining(SearchService.LIST_FIELDS_HINT_FORMAT.formatted("test_collection"));
     assertNull(e.getCause(), "MCP must not unwrap a raw Solr failure");
   }
 
@@ -377,8 +377,9 @@ class SearchServiceTest {
         assertThrows(
             IllegalArgumentException.class,
             () -> localService.search("test_collection", "name:(", null, null, null, null, null));
-    assertTrue(e.getMessage().contains(SearchService.LUCENE_SYNTAX_HINT));
-    assertTrue(e.getMessage().contains("Cannot parse 'name:('"), e::getMessage);
+    assertThat(e)
+        .hasMessageContaining(SearchService.LUCENE_SYNTAX_HINT)
+        .hasMessageContaining("Cannot parse 'name:('");
     assertNull(e.getCause(), "MCP must not unwrap a raw Solr failure");
   }
 
@@ -400,8 +401,9 @@ class SearchServiceTest {
         assertThrows(
             IllegalArgumentException.class,
             () -> localService.search("test_collection", "*:*", null, null, null, null, null));
-    assertTrue(e.getMessage().contains(SolrCalls.LIST_COLLECTIONS_HINT));
-    assertFalse(e.getMessage().contains("mime type"));
+    assertThat(e)
+        .hasMessageContaining(SolrCalls.LIST_COLLECTIONS_HINT)
+        .hasMessageNotContaining("mime type");
     assertNull(e.getCause(), "MCP must not unwrap a raw Solr failure");
   }
 
@@ -414,8 +416,9 @@ class SearchServiceTest {
         assertThrows(
             IllegalArgumentException.class,
             () -> localService.search("test_collection", null, null, null, null, null, null));
-    assertTrue(e.getMessage().contains("rows must be >= 0"), e::getMessage);
-    assertTrue(e.getMessage().endsWith(SearchService.BAD_REQUEST_HINT), e::getMessage);
+    assertThat(e)
+        .hasMessageContaining("rows must be >= 0")
+        .hasMessageEndingWith(SearchService.BAD_REQUEST_HINT);
     assertNull(e.getCause(), "MCP must not unwrap a raw Solr failure");
   }
 
@@ -435,10 +438,11 @@ class SearchServiceTest {
         assertThrows(
             IllegalArgumentException.class,
             () -> localService.search("test_collection", null, null, null, null, null, null));
-    assertTrue(e.getMessage().contains("HTTP 400"), e::getMessage);
-    assertTrue(e.getMessage().endsWith(SearchService.BAD_REQUEST_HINT), e::getMessage);
-    assertFalse(e.getMessage().contains("<html>"), e::getMessage);
-    assertFalse(e.getMessage().contains("/solr/"), e::getMessage);
+    assertThat(e)
+        .hasMessageContaining("HTTP 400")
+        .hasMessageEndingWith(SearchService.BAD_REQUEST_HINT)
+        .hasMessageNotContaining("<html>")
+        .hasMessageNotContaining("/solr/");
   }
 
   @Test
@@ -449,9 +453,10 @@ class SearchServiceTest {
         assertThrows(
             IllegalStateException.class,
             () -> localService.search("test_collection", null, null, null, null, null, null));
-    assertTrue(e.getMessage().contains("HTTP 500"), e::getMessage);
-    assertFalse(e.getMessage().contains("internal failure"), e::getMessage);
-    assertTrue(e.getMessage().contains("operator"), e::getMessage);
+    assertThat(e)
+        .hasMessageContaining("HTTP 500")
+        .hasMessageNotContaining("internal failure")
+        .hasMessageContaining("operator");
     assertNull(e.getCause(), "MCP must not unwrap a raw Solr failure");
   }
 
@@ -640,7 +645,7 @@ class SearchServiceTest {
         assertThrows(
             IllegalStateException.class,
             () -> localService.search("test_collection", null, null, null, null, null, null));
-    assertTrue(e.getMessage().contains("could not be reached"), e::getMessage);
+    assertThat(e).hasMessageContaining("could not be reached");
   }
 
   @Test
@@ -653,7 +658,7 @@ class SearchServiceTest {
         assertThrows(
             IllegalStateException.class,
             () -> localService.search("test_collection", null, null, null, null, null, null));
-    assertTrue(e.getMessage().contains("could not be reached"), e::getMessage);
+    assertThat(e).hasMessageContaining("could not be reached");
   }
 
   @Test
@@ -815,7 +820,8 @@ class SearchServiceTest {
   }
 
   /** Runs a search with the given fields/queryFields and returns the request sent to Solr. */
-  private SolrQuery searchAndCapture(String query, List<String> fields, List<String> queryFields)
+  private SolrQuery searchAndCapture(
+      @Nullable String query, @Nullable List<String> fields, @Nullable List<String> queryFields)
       throws Exception {
     SolrClient mockClient = solrClientWithUniqueKey(ID);
     QueryResponse mockResponse = mock(QueryResponse.class);
@@ -1115,7 +1121,7 @@ class SearchServiceTest {
         assertThrows(
             IllegalArgumentException.class,
             () -> localService.search(COLLECTION, null, null, null, null, null, null));
-    assertTrue(e.getMessage().contains(SolrCalls.LIST_COLLECTIONS_HINT));
+    assertThat(e).hasMessageContaining(SolrCalls.LIST_COLLECTIONS_HINT);
     verify(client, never()).query(any(), any(SolrQuery.class));
   }
 

@@ -249,7 +249,7 @@ public final class McpToolFailures {
       String uri, Map<String, Object> error, String expectedText) {
     assertEquals(
         McpSchema.ErrorCodes.INVALID_PARAMS,
-        ((Number) error.get("code")).intValue(),
+        assertInstanceOf(Number.class, error.get("code")).intValue(),
         () -> uri + ": " + error);
     String message = String.valueOf(error.get("message"));
     assertTrue(message.contains(expectedText), () -> uri + ": " + message);
@@ -275,7 +275,10 @@ public final class McpToolFailures {
       int expectedCode,
       String expectedText,
       boolean expectUri) {
-    assertEquals(expectedCode, ((Number) error.get("code")).intValue(), () -> uri + ": " + error);
+    assertEquals(
+        expectedCode,
+        assertInstanceOf(Number.class, error.get("code")).intValue(),
+        () -> uri + ": " + error);
     String message = String.valueOf(error.get("message"));
     assertTrue(message.contains(expectedText), () -> uri + ": " + message);
     for (String forbidden : FORBIDDEN_RESOURCE_TEXT) {

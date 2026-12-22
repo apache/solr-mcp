@@ -20,6 +20,7 @@ import static org.apache.solr.mcp.server.modern.ModernMcpRequests.PROTOCOL_VERSI
 import static org.apache.solr.mcp.server.modern.ModernMcpRequests.firstText;
 import static org.apache.solr.mcp.server.modern.ModernMcpRequests.parse;
 import static org.apache.solr.mcp.server.modern.ModernMcpRequests.request;
+import static org.apache.solr.mcp.server.modern.ModernMcpRequests.required;
 import static org.apache.solr.mcp.server.modern.ModernMcpRequests.result;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -108,32 +109,29 @@ class McpModernProtocolHttpIntegrationTest {
 
   @Test
   @Order(1)
-  @SuppressWarnings("unchecked")
   void discoverAdvertisesTheRevisionAndEveryCapability() throws Exception {
     Map<String, Object> discover = call("server/discover", Map.of(), null);
 
     assertEquals(List.of(PROTOCOL_VERSION), discover.get("supportedVersions"));
-    Map<String, Object> capabilities = (Map<String, Object>) discover.get("capabilities");
+    Map<String, Object> capabilities = required(discover, "capabilities");
     for (String capability : List.of("tools", "resources", "prompts", "completions")) {
       assertTrue(
           capabilities.containsKey(capability),
           () -> "server/discover must advertise " + capability + ": " + capabilities);
     }
-    Map<String, Object> serverInfo =
-        (Map<String, Object>)
-            ((Map<String, Object>) discover.get("_meta")).get("io.modelcontextprotocol/serverInfo");
+    Map<String, Object> meta = required(discover, "_meta");
+    Map<String, Object> serverInfo = required(meta, "io.modelcontextprotocol/serverInfo");
     assertEquals("solr-mcp", serverInfo.get("name"));
+    String instructions = required(discover, "instructions");
     assertTrue(
-        ((String) discover.get("instructions")).contains("list-collections"),
+        instructions.contains("list-collections"),
         "the server instructions must reach the client through server/discover");
   }
 
   @Test
   @Order(2)
-  @SuppressWarnings("unchecked")
   void toolsListKeepsEveryToolAndItsHints() throws Exception {
-    List<Map<String, Object>> tools =
-        (List<Map<String, Object>>) call("tools/list", Map.of(), null).get("tools");
+    List<Map<String, Object>> tools = required(call("tools/list", Map.of(), null), "tools");
     List<Object> names = tools.stream().map(tool -> tool.get("name")).toList();
 
     for (String tool :
@@ -152,9 +150,10 @@ class McpModernProtocolHttpIntegrationTest {
     }
     Map<String, Object> search =
         tools.stream().filter(tool -> "search".equals(tool.get("name"))).findFirst().orElseThrow();
+    Map<String, Object> annotations = required(search, "annotations");
     assertEquals(
         Boolean.TRUE,
-        ((Map<String, Object>) search.get("annotations")).get("readOnlyHint"),
+        annotations.get("readOnlyHint"),
         "behavior hints must survive the conversion to the modern schema");
   }
 
@@ -208,21 +207,19 @@ class McpModernProtocolHttpIntegrationTest {
                     List.of("category:protocol"))));
 
     Map<String, Object> response = parse(text);
-    assertEquals(2, ((Number) response.get("numFound")).intValue(), text);
+    assertEquals(2, assertInstanceOf(Number.class, response.get("numFound")).intValue(), text);
   }
 
   @Test
   @Order(4)
-  @SuppressWarnings("unchecked")
   void resourcesAndTemplatesAreReadable() throws Exception {
     List<Map<String, Object>> resources =
-        (List<Map<String, Object>>) call("resources/list", Map.of(), null).get("resources");
+        required(call("resources/list", Map.of(), null), "resources");
     assertTrue(
         resources.stream().anyMatch(resource -> "solr://collections".equals(resource.get("uri"))));
 
     List<Map<String, Object>> templates =
-        (List<Map<String, Object>>)
-            call("resources/templates/list", Map.of(), null).get("resourceTemplates");
+        required(call("resources/templates/list", Map.of(), null), "resourceTemplates");
     assertTrue(
         templates.stream()
             .anyMatch(
@@ -230,22 +227,20 @@ class McpModernProtocolHttpIntegrationTest {
 
     String schemaUri = "solr://" + COLLECTION + "/schema";
     List<Map<String, Object>> contents =
-        (List<Map<String, Object>>)
-            call("resources/read", Map.of("uri", schemaUri), schemaUri).get("contents");
+        required(call("resources/read", Map.of("uri", schemaUri), schemaUri), "contents");
     Map<String, Object> schemaContents = contents.getFirst();
     assertEquals(schemaUri, schemaContents.get("uri"), "a resource content names the URI read");
     assertEquals("application/json", schemaContents.get("mimeType"));
+    String schemaText = required(schemaContents, "text");
     assertTrue(
-        ((String) schemaContents.get("text")).contains("fields"),
+        schemaText.contains("fields"),
         "the schema resource template must resolve against the live collection");
   }
 
   @Test
   @Order(5)
-  @SuppressWarnings("unchecked")
   void promptsAndCompletionsWork() throws Exception {
-    List<Map<String, Object>> prompts =
-        (List<Map<String, Object>>) call("prompts/list", Map.of(), null).get("prompts");
+    List<Map<String, Object>> prompts = required(call("prompts/list", Map.of(), null), "prompts");
     assertTrue(prompts.stream().anyMatch(listed -> "search-collection".equals(listed.get("name"))));
 
     Map<String, Object> prompt =
@@ -261,26 +256,26 @@ class McpModernProtocolHttpIntegrationTest {
         assertInstanceOf(
             String.class, prompt.get("description"), "a prompt result carries its description");
     assertFalse(description.isBlank(), "a prompt result carries its description");
-    List<Map<String, Object>> messages = (List<Map<String, Object>>) prompt.get("messages");
+    List<Map<String, Object>> messages = required(prompt, "messages");
     assertFalse(messages.isEmpty());
     assertEquals("user", messages.getFirst().get("role"), "prompt instructions are a user message");
 
     Map<String, Object> completion =
-        (Map<String, Object>)
+        required(
             call(
-                    "completion/complete",
-                    Map.of(
-                        "ref",
-                        Map.of("type", "ref/prompt", "name", "search-collection"),
-                        "argument",
-                        Map.of("name", "collection", "value", "modern")),
-                    null)
-                .get("completion");
-    List<Object> values = (List<Object>) completion.get("values");
+                "completion/complete",
+                Map.of(
+                    "ref",
+                    Map.of("type", "ref/prompt", "name", "search-collection"),
+                    "argument",
+                    Map.of("name", "collection", "value", "modern")),
+                null),
+            "completion");
+    List<Object> values = required(completion, "values");
     assertTrue(
         values.contains(COLLECTION),
         () -> "collection-name completion must offer the new collection: " + completion);
-    int total = ((Number) completion.get("total")).intValue();
+    int total = assertInstanceOf(Number.class, completion.get("total")).intValue();
     assertTrue(total >= values.size(), () -> "total counts every match: " + completion);
     assertEquals(
         total > values.size(),
@@ -311,8 +306,8 @@ class McpModernProtocolHttpIntegrationTest {
     assertNotEquals(200, response.statusCode(), response.body());
   }
 
-  @SuppressWarnings("unchecked")
   private static int errorCode(String body) {
-    return ((Number) ((Map<String, Object>) parse(body).get("error")).get("code")).intValue();
+    Map<String, Object> error = required(parse(body), "error");
+    return assertInstanceOf(Number.class, error.get("code")).intValue();
   }
 }

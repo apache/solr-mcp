@@ -149,8 +149,8 @@ public abstract class McpClientIntegrationTestBase {
     assertReadOnly(tools, "list-fields");
     assertReadOnly(tools, "get-cluster-status");
     assertReadOnly(tools, "list-configsets");
-    assertEquals(Boolean.TRUE, tools.get("get-cluster-status").annotations().idempotentHint());
-    assertEquals(Boolean.TRUE, tools.get("list-configsets").annotations().idempotentHint());
+    assertIdempotent(tools, "get-cluster-status");
+    assertIdempotent(tools, "list-configsets");
 
     // create-collection: additive write (provisions a new collection, not
     // idempotent because a second call with the same name errors).
@@ -174,6 +174,13 @@ public abstract class McpClientIntegrationTestBase {
     assertNotNull(tool, name + " tool should be present");
     assertNotNull(tool.annotations(), name + " should expose hints");
     assertEquals(Boolean.TRUE, tool.annotations().readOnlyHint(), name + " should be readOnly");
+  }
+
+  private static void assertIdempotent(Map<String, Tool> tools, String name) {
+    Tool tool = tools.get(name);
+    assertNotNull(tool, name + " tool should be present");
+    assertNotNull(tool.annotations(), name + " should expose hints");
+    assertEquals(Boolean.TRUE, tool.annotations().idempotentHint(), name + " should be idempotent");
   }
 
   private static void assertHint(

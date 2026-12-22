@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrRequest;
@@ -99,19 +100,23 @@ class ListFieldsIntegrationTest {
     assertEquals(0, year.docs());
   }
 
+  private static IndexedField listed(Map<String, IndexedField> fields, String name) {
+    return Objects.requireNonNull(fields.get(name), () -> name + " should be listed: " + fields);
+  }
+
   @Test
   void decodesLukeFlagLettersIntoFieldFlags() {
     Map<String, IndexedField> fields = fields(ONE_SHARD);
 
     // _default: *_s is string (indexed, stored, docValues), *_i is pint (no multiValued)
-    IndexedField genre = fields.get("genre_s");
+    IndexedField genre = listed(fields, "genre_s");
     assertTrue(
         genre
             .flags()
             .containsAll(Set.of(FieldFlag.INDEXED, FieldFlag.STORED, FieldFlag.DOC_VALUES)),
         genre::toString);
-    assertFalse(fields.get("year_i").flags().contains(FieldFlag.MULTI_VALUED), "" + fields);
-    assertTrue(fields.get("year_i").flags().contains(FieldFlag.DOC_VALUES), "" + fields);
+    assertFalse(listed(fields, "year_i").flags().contains(FieldFlag.MULTI_VALUED), "" + fields);
+    assertTrue(listed(fields, "year_i").flags().contains(FieldFlag.DOC_VALUES), "" + fields);
   }
 
   @Test
@@ -120,8 +125,8 @@ class ListFieldsIntegrationTest {
 
     // Worked out from the server's version, not from the tool's answer.
     if (solrDistributesLuke()) {
-      assertEquals(1, fields.get("only_a_s").docs(), "" + fields);
-      assertEquals(1, fields.get("only_b_s").docs(), "" + fields);
+      assertEquals(1, listed(fields, "only_a_s").docs(), "" + fields);
+      assertEquals(1, listed(fields, "only_b_s").docs(), "" + fields);
     } else {
       assertNotEquals(
           fields.containsKey("only_a_s"),

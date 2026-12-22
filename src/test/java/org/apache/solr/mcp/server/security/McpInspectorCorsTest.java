@@ -25,6 +25,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.util.List;
 import org.apache.solr.mcp.server.TestcontainersConfiguration;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -78,8 +79,8 @@ class McpInspectorCorsTest {
 
   @LocalServerPort private int port;
 
-  private HttpResponse<String> preflight(String origin, HttpMethod method, String requestHeaders)
-      throws Exception {
+  private HttpResponse<String> preflight(
+      String origin, HttpMethod method, @Nullable String requestHeaders) throws Exception {
     HttpRequest.Builder builder =
         HttpRequest.newBuilder(URI.create("http://localhost:" + port + MCP_ENDPOINT))
             .method(HttpMethod.OPTIONS.name(), HttpRequest.BodyPublishers.noBody())

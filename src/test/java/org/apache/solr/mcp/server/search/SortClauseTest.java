@@ -16,9 +16,9 @@
  */
 package org.apache.solr.mcp.server.search;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.apache.solr.client.solrj.request.SolrQuery;
 import org.junit.jupiter.api.Test;
@@ -50,8 +50,7 @@ class SortClauseTest {
     SortClause clause = new SortClause("price", "descending");
     IllegalArgumentException e =
         assertThrows(IllegalArgumentException.class, clause::toSolrSortClause);
-    assertTrue(e.getMessage().contains("descending"));
-    assertTrue(e.getMessage().contains("price"));
+    assertThat(e).hasMessageContaining("descending").hasMessageContaining("price");
   }
 
   @Test

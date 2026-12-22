@@ -357,19 +357,10 @@ tasks.withType<JavaCompile>().configureEach {
     options.errorprone {
         disableAllChecks.set(true) // Other error prone checks are disabled
         option("NullAway:OnlyNullMarked", "true") // Enable nullness checks only in null-marked code
+        option("NullAway:JSpecifyMode", "true") // Also check generics, e.g. List<@Nullable String>
         option("NullAway:HandleTestAssertionLibraries", "true") // Teach NullAway that JUnit assertNotNull narrows nullness
         error("NullAway") // bump checks from warnings (default) to errors
     }
-}
-
-// NullAway is currently disabled on test compilation. The rollout of @NullMarked
-// to all sub-packages reveals many test sites that unbox / dereference a value
-// declared as @Nullable in production code (e.g. metrics fields that are null
-// when a Solr endpoint is unavailable). Each of those sites can be tightened by
-// extracting a local + assertNotNull, but the volume (~30 sites) makes that a
-// follow-up. Production code is fully enforced.
-tasks.compileTestJava {
-    options.errorprone.disable("NullAway")
 }
 
 // Disable Error Prone / NullAway for AOT-generated sources. The GraalVM native

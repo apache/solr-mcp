@@ -113,11 +113,10 @@ class CollectionServiceTest {
     // When / Then - translated, without SolrJ's text or a cause
     IllegalStateException exception =
         assertThrows(IllegalStateException.class, () -> collectionService.listCollections());
-    assertTrue(
-        exception.getMessage().startsWith(CollectionService.LIST_COLLECTIONS_FAILED),
-        exception::getMessage);
-    assertTrue(exception.getMessage().contains("could not be reached"), exception::getMessage);
-    assertFalse(exception.getMessage().contains("http://"), exception::getMessage);
+    assertThat(exception)
+        .hasMessageStartingWith(CollectionService.LIST_COLLECTIONS_FAILED)
+        .hasMessageContaining("could not be reached")
+        .hasMessageNotContaining("http://");
     assertNull(exception.getCause());
   }
 
@@ -416,9 +415,10 @@ class CollectionServiceTest {
             IllegalStateException.class,
             () -> collectionService.getCollectionStats("test_collection"));
 
-    assertTrue(exception.getMessage().contains("HTTP 500"), exception::getMessage);
-    assertFalse(exception.getMessage().contains("boom"), exception::getMessage);
-    assertFalse(exception.getMessage().contains("http://"), exception::getMessage);
+    assertThat(exception)
+        .hasMessageContaining("HTTP 500")
+        .hasMessageNotContaining("boom")
+        .hasMessageNotContaining("http://");
     assertNull(exception.getCause());
   }
 
@@ -444,7 +444,7 @@ class CollectionServiceTest {
     assertEquals(3, result.index().segmentCount());
     assertNotNull(result.caches());
     // the core the cache and handler stats were read from is named
-    assertTrue(result.metricsCore().startsWith("solr.core.test_collection."), result.metricsCore());
+    assertThat(result.metricsCore()).startsWith("solr.core.test_collection.");
 
     // No query: the handler and cache counters are cumulative, so a probe query would show up in
     // this and every later call's numbers.
@@ -582,7 +582,6 @@ class CollectionServiceTest {
 
     CacheStats emptyStats = new CacheStats(null, null, null);
     assertTrue((boolean) method.invoke(collectionService, emptyStats));
-    assertTrue((boolean) method.invoke(collectionService, (CacheStats) null));
 
     CacheStats nonEmptyStats =
         new CacheStats(new CacheInfo(100L, null, null, null, null, null), null, null);
@@ -944,9 +943,9 @@ class CollectionServiceTest {
         assertThrows(
             IllegalArgumentException.class,
             () -> collectionService.createCollection("books", null, null, null));
-    assertTrue(
-        exception.getMessage().endsWith("collection already exists: books"), exception::getMessage);
-    assertFalse(exception.getMessage().contains("http://"), exception::getMessage);
+    assertThat(exception)
+        .hasMessageEndingWith("collection already exists: books")
+        .hasMessageNotContaining("http://");
   }
 
   // createCollection tests
@@ -1055,9 +1054,7 @@ class CollectionServiceTest {
         assertThrows(
             IllegalStateException.class,
             () -> collectionService.createCollection("fail_core", null, null, null));
-    assertTrue(
-        exception.getMessage().startsWith(CollectionService.CREATE_COLLECTION_FAILED),
-        exception::getMessage);
+    assertThat(exception).hasMessageStartingWith(CollectionService.CREATE_COLLECTION_FAILED);
   }
 
   @Test
