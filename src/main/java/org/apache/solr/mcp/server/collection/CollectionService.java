@@ -642,13 +642,12 @@ public class CollectionService {
    * typically indicate that caches are not configured or not yet populated with data.
    *
    * @param stats the cache statistics to evaluate
-   * @return true if the stats are null or all cache types are null
+   * @return true if all cache types are null
    */
-  private boolean isCacheStatsEmpty(@Nullable CacheStats stats) {
-    return stats == null
-        || (stats.queryResultCache() == null
-            && stats.documentCache() == null
-            && stats.filterCache() == null);
+  private boolean isCacheStatsEmpty(CacheStats stats) {
+    return stats.queryResultCache() == null
+        && stats.documentCache() == null
+        && stats.filterCache() == null;
   }
 
   /**
@@ -764,7 +763,7 @@ public class CollectionService {
       return null;
     }
     NamedList<?> metrics = (NamedList<?>) response.get(METRICS_KEY);
-    return metrics == null ? null : findCoreRegistry(metrics, collection).orElse(null);
+    return metrics == null ? null : findCoreRegistry(metrics, collection);
   }
 
   /** The Metrics API is a node-level endpoint, so the request is not bound to a collection. */
@@ -776,17 +775,20 @@ public class CollectionService {
     return new GenericSolrRequest(SolrRequest.METHOD.GET, ADMIN_METRICS_PATH, params);
   }
 
-  /** Finds the first core registry belonging to {@code collection} in a node's metrics. */
+  /**
+   * Finds the first core registry belonging to {@code collection} in a node's metrics, or {@code
+   * null} if there is none.
+   */
   @SuppressWarnings("unchecked")
-  private static Optional<CoreMetrics> findCoreRegistry(NamedList<?> metrics, String collection) {
+  private static @Nullable CoreMetrics findCoreRegistry(NamedList<?> metrics, String collection) {
     String corePrefix = CORE_REGISTRY_PREFIX + collection + ".";
     for (int i = 0; i < metrics.size(); i++) {
       String key = metrics.getName(i);
       if (key != null && key.startsWith(corePrefix)) {
-        return Optional.of(new CoreMetrics(key, (NamedList<Object>) metrics.getVal(i)));
+        return new CoreMetrics(key, (NamedList<Object>) metrics.getVal(i));
       }
     }
-    return Optional.empty();
+    return null;
   }
 
   /**
