@@ -163,7 +163,8 @@ public class IndexingService {
    * It is a compile-time constant so the annotations can use it.
    */
   private static final String DOCUMENT_PATH_RESULT_DESCRIPTION =
-      "Returns documentsSubmitted, documentsIndexed (lower when Solr rejected some documents),"
+      "The documents are committed and searchable when the call returns. Returns collection,"
+          + " format, documentsSubmitted, documentsIndexed (lower when Solr rejected some documents),"
           + " fieldNames (up to "
           + MAX_REPORTED_FIELDS
           + " field names of the indexed documents, in sort order) and fieldCount (how many"
@@ -264,7 +265,9 @@ public class IndexingService {
       description =
           "Index documents passed as a JSON array of objects into Solr collection; one object"
               + " per document, multi-valued fields as arrays, nested objects flattened with underscores."
-              + " Pass the array itself, not a JSON string. Field names are used as given. "
+              + " Pass the array itself, not a JSON string. Field names are used as given."
+              + " Use it when the data is JSON or records you can write as objects; for CSV,"
+              + " Solr XML or markdown input use the tool for that format instead. "
               + DOCUMENT_PATH_RESULT_DESCRIPTION,
       generateOutputSchema = true)
   public IndexingResult indexJsonDocuments(
@@ -298,8 +301,11 @@ public class IndexingService {
           """
           Index documents from CSV string into Solr collection via Solr's CSV handler. The first row \
           is the header and its column names are used as the field names, as given; repeat a column name \
-          to make that field multi-valued; empty cells are skipped. Solr accepts or rejects the \
-          payload as a whole and reports no document count""",
+          to make that field multi-valued; empty cells are skipped. Use it when the data is \
+          already CSV; do not convert it to JSON first. Solr accepts or rejects the payload as \
+          a whole and reports no document count, so the result has only collection and \
+          format; the documents are committed and searchable when it returns. Call \
+          get-collection-stats to count them.""",
       generateOutputSchema = true)
   public IndexingResult indexCsvDocuments(
       @McpToolParam(description = COLLECTION_PARAM_DESCRIPTION) String collection,
@@ -334,8 +340,11 @@ public class IndexingService {
           Index documents from Solr update XML into Solr collection: <add><doc><field name="id">1</field>\
           <field name="genres">a</field><field name="genres">b</field></doc></add>; repeat <field> for \
           multi-valued fields. Only <add> blocks are accepted; delete and commit commands are rejected. \
-          Field names are used as given. Solr accepts or rejects the payload as a whole and \
-          reports no document count""",
+          Field names are used as given. Use it when the data is already in Solr's update XML \
+          format; for any other XML, convert it to JSON and use index-json-documents. Solr \
+          accepts or rejects the payload as a whole and reports no document count, so the \
+          result has only collection and format; the documents are committed and searchable \
+          when it returns. Call get-collection-stats to count them.""",
       generateOutputSchema = true)
   public IndexingResult indexXmlDocuments(
       @McpToolParam(description = COLLECTION_PARAM_DESCRIPTION) String collection,
