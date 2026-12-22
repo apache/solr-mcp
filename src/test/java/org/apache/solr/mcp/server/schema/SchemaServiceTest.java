@@ -213,8 +213,7 @@ class SchemaServiceTest {
     IllegalStateException exception =
         assertThrows(
             IllegalStateException.class, () -> schemaService.getSchema(nonExistentCollection));
-    assertTrue(
-        exception.getMessage().startsWith(SchemaService.GET_SCHEMA_FAILED), exception::getMessage);
+    assertThat(exception).hasMessageStartingWith(SchemaService.GET_SCHEMA_FAILED);
     assertNull(exception.getCause());
   }
 
@@ -397,8 +396,7 @@ class SchemaServiceTest {
     List<CollectionSchema.Field> fields = fields(Map.of("name", "x", "type", "string"));
     IllegalStateException exception =
         assertThrows(IllegalStateException.class, () -> schemaService.addFields("col", fields));
-    assertTrue(
-        exception.getMessage().startsWith(SchemaService.ADD_FIELDS_FAILED), exception::getMessage);
+    assertThat(exception).hasMessageStartingWith(SchemaService.ADD_FIELDS_FAILED);
   }
 
   @Test
@@ -536,9 +534,7 @@ class SchemaServiceTest {
         fieldTypes(Map.of("name", "x", "className", "solr.StrField"));
     IllegalStateException exception =
         assertThrows(IllegalStateException.class, () -> schemaService.addFieldTypes("col", types));
-    assertTrue(
-        exception.getMessage().startsWith(SchemaService.ADD_FIELD_TYPES_FAILED),
-        exception::getMessage);
+    assertThat(exception).hasMessageStartingWith(SchemaService.ADD_FIELD_TYPES_FAILED);
   }
 
   /**

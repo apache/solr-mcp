@@ -19,6 +19,7 @@ package org.apache.solr.mcp.server.modern;
 import static org.apache.solr.mcp.server.modern.ModernMcpRequests.PROTOCOL_VERSION;
 import static org.apache.solr.mcp.server.modern.ModernMcpRequests.parse;
 import static org.apache.solr.mcp.server.modern.ModernMcpRequests.request;
+import static org.apache.solr.mcp.server.modern.ModernMcpRequests.required;
 import static org.apache.solr.mcp.server.modern.ModernMcpRequests.result;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -79,9 +80,8 @@ final class ModernMcpToolClient {
   }
 
   /** The {@code tools} array of a {@code tools/list} result. */
-  @SuppressWarnings("unchecked")
   List<Map<String, Object>> listTools() throws Exception {
-    return (List<Map<String, Object>>) call("tools/list", Map.of(), null).get("tools");
+    return required(call("tools/list", Map.of(), null), "tools");
   }
 
   /** The result object of a {@code tools/call}. */

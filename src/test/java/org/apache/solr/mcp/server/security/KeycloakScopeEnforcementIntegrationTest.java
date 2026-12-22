@@ -33,6 +33,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Base64;
 import org.apache.solr.mcp.server.TestcontainersConfiguration;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -267,7 +268,8 @@ class KeycloakScopeEnforcementIntegrationTest {
     return claims.get("scope").asString();
   }
 
-  private ToolResult callTool(String token, String tool, String argumentsJson) throws Exception {
+  private ToolResult callTool(@Nullable String token, String tool, String argumentsJson)
+      throws Exception {
     String body =
         "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\""
             + tool

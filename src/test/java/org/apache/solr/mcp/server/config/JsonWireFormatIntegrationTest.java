@@ -29,6 +29,7 @@ import org.apache.solr.common.util.NamedList;
 import org.apache.solr.mcp.server.TestcontainersConfiguration;
 import org.apache.solr.mcp.server.search.SearchResponse;
 import org.apache.solr.mcp.server.search.SearchService;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -112,7 +113,7 @@ class JsonWireFormatIntegrationTest {
     assertNotNull(fields.get("docs"), "fields: " + fields);
   }
 
-  private SearchResponse search(List<String> facetFields) {
+  private SearchResponse search(@Nullable List<String> facetFields) {
     return searchService.search(DOCS, "*:*", null, facetFields, null, null, null);
   }
 }

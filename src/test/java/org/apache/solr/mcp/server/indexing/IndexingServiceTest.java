@@ -425,8 +425,7 @@ class IndexingServiceTest {
         assertThrows(
             IllegalStateException.class,
             () -> indexingService.indexJsonDocuments(COLLECTION, json));
-    assertTrue(
-        exception.getMessage().startsWith(IndexingService.INDEXING_FAILED), exception::getMessage);
+    assertThat(exception).hasMessageStartingWith(IndexingService.INDEXING_FAILED);
     assertNull(exception.getCause());
 
     verify(solrClient).request(any(UpdateRequest.class), eq(COLLECTION));
@@ -527,8 +526,7 @@ class IndexingServiceTest {
             () ->
                 indexingService.indexXmlDocuments(
                     COLLECTION, "<add><doc><field name=\"id\">1</field></doc></add>"));
-    assertTrue(exception.getMessage().endsWith("Bad doc"), exception::getMessage);
-    assertFalse(exception.getMessage().contains("http://"), exception::getMessage);
+    assertThat(exception).hasMessageEndingWith("Bad doc").hasMessageNotContaining("http://");
     verify(solrClient, never()).add(anyString(), any(SolrInputDocument.class));
   }
 
@@ -669,8 +667,6 @@ class IndexingServiceTest {
         assertThrows(
             IllegalArgumentException.class,
             () -> indexingService.indexDataPrompt("library", "yaml", null));
-    assertTrue(
-        ex.getMessage().contains("json/csv/xml"),
-        "Exception message should list the supported formats: " + ex.getMessage());
+    assertThat(ex).hasMessageContaining("json/csv/xml");
   }
 }

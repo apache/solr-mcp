@@ -363,16 +363,6 @@ tasks.withType<JavaCompile>().configureEach {
     }
 }
 
-// NullAway is currently disabled on test compilation. The rollout of @NullMarked
-// to all sub-packages reveals many test sites that unbox / dereference a value
-// declared as @Nullable in production code (e.g. metrics fields that are null
-// when a Solr endpoint is unavailable). Each of those sites can be tightened by
-// extracting a local + assertNotNull, but the volume (~110 sites) makes that a
-// follow-up. Production code is fully enforced.
-tasks.compileTestJava {
-    options.errorprone.disable("NullAway")
-}
-
 // Disable Error Prone / NullAway for AOT-generated sources. The GraalVM native
 // plugin registers compileAotJava and compileAotTestJava tasks that compile
 // Spring Boot AOT-generated bean definitions. These generated sources contain

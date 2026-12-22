@@ -24,6 +24,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.SolrQuery;
@@ -532,7 +533,7 @@ class IndexingServiceIntegrationTest {
   }
 
   private Object getFieldValue(Map<String, Object> doc, String fieldName) {
-    Object value = doc.get(fieldName);
+    Object value = Objects.requireNonNull(doc.get(fieldName), () -> "missing " + fieldName);
     if (value instanceof List<?> values) {
       return values.getFirst();
     }

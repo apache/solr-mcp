@@ -30,7 +30,7 @@ We use Spotless for code formatting and style enforcement. CI enforces `spotless
 
 ### Null safety
 
-Every package is `@NullMarked` via `package-info.java`. Methods, parameters, and return types are non-null by default — mark legitimate null surfaces with `@Nullable` (`org.jspecify.annotations.Nullable`). [NullAway](https://github.com/uber/NullAway) enforces the contract on `compileJava`; new code that violates it fails the build. Reference: [JSpecify](https://jspecify.dev/).
+Every package is `@NullMarked` via `package-info.java`. Methods, parameters, and return types are non-null by default — mark legitimate null surfaces with `@Nullable` (`org.jspecify.annotations.Nullable`). [NullAway](https://github.com/uber/NullAway) enforces the contract on production and test code; new code that violates it fails the build. Reference: [JSpecify](https://jspecify.dev/).
 
 ## Testing
 

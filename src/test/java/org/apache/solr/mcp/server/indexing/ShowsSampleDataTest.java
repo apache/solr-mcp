@@ -91,7 +91,8 @@ class ShowsSampleDataTest {
       // The description is the document body, so it comes back as content
       // (with the title heading) rather than as a front matter field.
       Map<String, List<String>> frontMatter = new TreeMap<>(show.getValue());
-      List<String> description = frontMatter.remove("description");
+      List<String> description =
+          Objects.requireNonNull(frontMatter.remove("description"), "missing description");
       assertThat(fields.remove("content"))
           .as("%s content", show.getKey())
           .hasSize(1)

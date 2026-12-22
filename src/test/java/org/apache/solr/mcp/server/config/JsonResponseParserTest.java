@@ -28,6 +28,7 @@ import org.apache.solr.client.solrj.response.schema.SchemaResponse;
 import org.apache.solr.common.SolrDocument;
 import org.apache.solr.common.SolrDocumentList;
 import org.apache.solr.common.util.NamedList;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -52,13 +53,13 @@ class JsonResponseParserTest {
     this.parser = new JsonResponseParser(jsonMapper);
   }
 
-  private NamedList<Object> parse(String json) {
+  private NamedList<@Nullable Object> parse(String json) {
     return parser.processResponse(
         new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)), "UTF-8");
   }
 
   @SuppressWarnings("unchecked")
-  private static NamedList<Object> facetFields(NamedList<Object> response) {
+  private static NamedList<Object> facetFields(NamedList<@Nullable Object> response) {
     NamedList<Object> facetCounts = (NamedList<Object>) response.get("facet_counts");
     return (NamedList<Object>) facetCounts.get("facet_fields");
   }
@@ -66,7 +67,7 @@ class JsonResponseParserTest {
   @Test
   @DisplayName("a facet written as an object converts to a NamedList of counts")
   void facetObjectBecomesNamedList() {
-    NamedList<Object> response =
+    NamedList<@Nullable Object> response =
         parse(
             """
 				{
@@ -86,7 +87,7 @@ class JsonResponseParserTest {
   @Test
   @DisplayName("an empty facet object converts to an empty NamedList")
   void emptyFacetBecomesEmptyNamedList() {
-    NamedList<Object> response =
+    NamedList<@Nullable Object> response =
         parse(
             """
 				{
@@ -104,7 +105,7 @@ class JsonResponseParserTest {
   @Test
   @DisplayName("arrays are always lists, whatever their contents look like")
   void arraysStayLists() {
-    NamedList<Object> response =
+    NamedList<@Nullable Object> response =
         parse(
             """
 				{
@@ -126,7 +127,7 @@ class JsonResponseParserTest {
   @Test
   @DisplayName("QueryResponse can read facets when one field has zero matches")
   void queryResponseHandlesEmptyFacet() {
-    NamedList<Object> response =
+    NamedList<@Nullable Object> response =
         parse(
             """
 				{
@@ -151,7 +152,7 @@ class JsonResponseParserTest {
   void lukeFieldsNamedNumFoundAndDocsStayNamedList() {
     // Luke's fields section is keyed by field name, so a collection with fields
     // called numFound and docs produces exactly these keys.
-    NamedList<Object> response =
+    NamedList<@Nullable Object> response =
         parse(
             """
 				{
@@ -169,7 +170,7 @@ class JsonResponseParserTest {
   @Test
   @DisplayName("a result list's documents keep decimal field values at full precision")
   void documentDecimalsAreDoubles() {
-    NamedList<Object> response =
+    NamedList<@Nullable Object> response =
         parse(
             """
 				{
@@ -194,7 +195,7 @@ class JsonResponseParserTest {
   @Test
   @DisplayName("decimals outside documents stay Float, which SchemaResponse casts to")
   void schemaVersionStaysFloat() {
-    NamedList<Object> response =
+    NamedList<@Nullable Object> response =
         parse(
             """
 				{

@@ -200,6 +200,8 @@ class SchemaServiceIntegrationTest {
     for (String section : List.of("fields", "dynamicFields", "fieldTypes")) {
       List<?> fromSolr = (List<?>) solr.get(section);
       List<?> fromTool = (List<?>) tool.get(section);
+      assertNotNull(fromSolr, section);
+      assertNotNull(fromTool, section);
       assertEquals(fromSolr.size(), fromTool.size(), section);
       for (int i = 0; i < fromSolr.size(); i++) {
         Map<?, ?> expected = (Map<?, ?>) fromSolr.get(i);
@@ -225,6 +227,7 @@ class SchemaServiceIntegrationTest {
       Map<?, ?> solrType, Map<?, ?> toolType, String where) {
     Set<String> named = Set.of("name", "class");
     Map<?, ?> parameters = (Map<?, ?>) toolType.get("parameters");
+    assertNotNull(parameters, where);
     for (Map.Entry<?, ?> attribute : solrType.entrySet()) {
       Object key = attribute.getKey();
       Object value = attribute.getValue();
@@ -425,8 +428,10 @@ class SchemaServiceIntegrationTest {
         fieldType(schemaService.getSchema(TEST_COLLECTION), "aft_test_vector");
 
     assertEquals("solr.DenseVectorField", vt.className());
-    assertEquals("4", vt.parameters().get("vectorDimension"));
-    assertEquals("cosine", vt.parameters().get("similarityFunction"));
+    Map<String, String> parameters = vt.parameters();
+    assertNotNull(parameters);
+    assertEquals("4", parameters.get("vectorDimension"));
+    assertEquals("cosine", parameters.get("similarityFunction"));
   }
 
   @Test

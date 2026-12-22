@@ -16,8 +16,10 @@
  */
 package org.apache.solr.mcp.server.search;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -282,9 +284,8 @@ class SearchServiceIntegrationTest {
             () ->
                 searchService.search(
                     COLLECTION_NAME, "definitely_not_a_field:value", null, null, null, null, null));
-    assertTrue(
-        e.getMessage().contains(SearchService.LIST_FIELDS_HINT_FORMAT.formatted(COLLECTION_NAME)),
-        () -> "expected get-schema hint, got: " + e.getMessage());
+    assertThat(e)
+        .hasMessageContaining(SearchService.LIST_FIELDS_HINT_FORMAT.formatted(COLLECTION_NAME));
     assertNull(e.getCause(), "MCP must not unwrap a raw Solr failure");
   }
 
@@ -297,9 +298,8 @@ class SearchServiceIntegrationTest {
             () ->
                 searchService.search(
                     COLLECTION_NAME, "*:*", filterQueries, null, null, null, null));
-    assertTrue(
-        e.getMessage().contains(SearchService.LIST_FIELDS_HINT_FORMAT.formatted(COLLECTION_NAME)),
-        () -> "expected get-schema hint, got: " + e.getMessage());
+    assertThat(e)
+        .hasMessageContaining(SearchService.LIST_FIELDS_HINT_FORMAT.formatted(COLLECTION_NAME));
     assertNull(e.getCause(), "MCP must not unwrap a raw Solr failure");
   }
 
@@ -312,9 +312,8 @@ class SearchServiceIntegrationTest {
             IllegalArgumentException.class,
             () ->
                 searchService.search(COLLECTION_NAME, "*:*", null, facetFields, null, null, null));
-    assertTrue(
-        e.getMessage().contains(SearchService.LIST_FIELDS_HINT_FORMAT.formatted(COLLECTION_NAME)),
-        () -> "expected get-schema hint, got: " + e.getMessage());
+    assertThat(e)
+        .hasMessageContaining(SearchService.LIST_FIELDS_HINT_FORMAT.formatted(COLLECTION_NAME));
     assertNull(e.getCause(), "MCP must not unwrap a raw Solr failure");
   }
 
@@ -329,16 +328,14 @@ class SearchServiceIntegrationTest {
         assertThrows(
             IllegalArgumentException.class,
             () -> searchService.search(COLLECTION_NAME, "*:*", null, null, sort, null, null));
-    assertTrue(
-        e.getMessage().contains(SearchService.LIST_FIELDS_HINT_FORMAT.formatted(COLLECTION_NAME)),
-        () -> "expected get-schema hint, got: " + e.getMessage());
+    assertThat(e)
+        .hasMessageContaining(SearchService.LIST_FIELDS_HINT_FORMAT.formatted(COLLECTION_NAME));
     // The mcp-contracts spec's "Solr rejects a request" scenario: Solr's reason, which names the
     // field, reaches the client; SolrJ's "Error from server at <host>:" and the URL do not.
-    assertTrue(
-        e.getMessage().contains("definitely_not_a_field"),
-        () -> "expected Solr's reason, got: " + e.getMessage());
-    assertFalse(e.getMessage().contains("Error from server at"), e::getMessage);
-    assertFalse(e.getMessage().contains("http://"), e::getMessage);
+    assertThat(e)
+        .hasMessageContaining("definitely_not_a_field")
+        .hasMessageNotContaining("Error from server at")
+        .hasMessageNotContaining("http://");
     assertNull(e.getCause(), "MCP must not unwrap a raw Solr failure");
   }
 
@@ -362,9 +359,8 @@ class SearchServiceIntegrationTest {
                     null,
                     null,
                     List.of("definitely_not_a_field")));
-    assertTrue(
-        e.getMessage().contains(SearchService.LIST_FIELDS_HINT_FORMAT.formatted(COLLECTION_NAME)),
-        () -> "expected get-schema hint, got: " + e.getMessage());
+    assertThat(e)
+        .hasMessageContaining(SearchService.LIST_FIELDS_HINT_FORMAT.formatted(COLLECTION_NAME));
     assertNull(e.getCause(), "MCP must not unwrap a raw Solr failure");
   }
 
@@ -400,9 +396,7 @@ class SearchServiceIntegrationTest {
         assertThrows(
             IllegalArgumentException.class,
             () -> searchService.search(COLLECTION_NAME, "name:(", null, null, null, null, null));
-    assertTrue(
-        e.getMessage().contains(SearchService.LUCENE_SYNTAX_HINT),
-        () -> "expected Lucene syntax hint, got: " + e.getMessage());
+    assertThat(e).hasMessageContaining(SearchService.LUCENE_SYNTAX_HINT);
     assertNull(e.getCause(), "MCP must not unwrap a raw Solr failure");
   }
 
@@ -419,9 +413,7 @@ class SearchServiceIntegrationTest {
             () ->
                 searchService.search(
                     "definitely_not_a_collection", "*:*", null, null, null, null, null));
-    assertTrue(
-        e.getMessage().contains(SolrCalls.LIST_COLLECTIONS_HINT),
-        () -> "expected list-collections hint, got: " + e.getMessage());
+    assertThat(e).hasMessageContaining(SolrCalls.LIST_COLLECTIONS_HINT);
     assertNull(e.getCause(), "MCP must not unwrap a raw Solr failure");
   }
 
@@ -436,10 +428,11 @@ class SearchServiceIntegrationTest {
         assertThrows(
             IllegalArgumentException.class,
             () -> searchService.search(COLLECTION_NAME, "*:*", null, null, null, null, -5));
-    assertFalse(e.getMessage().contains("Hint:"), () -> "expected no hint, got: " + e.getMessage());
-    assertTrue(e.getMessage().contains("rows"), () -> "expected Solr's reason: " + e.getMessage());
-    assertTrue(e.getMessage().endsWith(SearchService.BAD_REQUEST_HINT), e::getMessage);
-    assertFalse(e.getMessage().contains("http://"), e::getMessage);
+    assertThat(e)
+        .hasMessageNotContaining("Hint:")
+        .hasMessageContaining("rows")
+        .hasMessageEndingWith(SearchService.BAD_REQUEST_HINT)
+        .hasMessageNotContaining("http://");
     assertNull(e.getCause(), "MCP must not unwrap a raw Solr failure");
   }
 
@@ -472,7 +465,7 @@ class SearchServiceIntegrationTest {
     List<Map<String, Object>> documents = fieldsOf(result);
     assertEquals(1, documents.size());
     Map<String, Object> book = documents.getFirst();
-    assertEquals("A Game of Thrones", ((List<?>) book.get("name")).getFirst());
+    assertEquals(List.of("A Game of Thrones"), book.get("name"));
   }
 
   @Test
@@ -484,7 +477,7 @@ class SearchServiceIntegrationTest {
     List<Map<String, Object>> documents = fieldsOf(result);
     assertEquals(3, documents.size());
     Map<String, Object> book = documents.getFirst();
-    assertEquals("George R.R. Martin", ((List<?>) book.get("author_ss")).getFirst());
+    assertEquals(List.of("George R.R. Martin"), book.get("author_ss"));
   }
 
   @Test
@@ -506,10 +499,8 @@ class SearchServiceIntegrationTest {
     List<Map<String, Object>> documents = fieldsOf(result);
     assertFalse(documents.isEmpty());
     Map<String, Object> book = documents.getFirst();
-    double currentPrice =
-        ((List<?>) book.get("price")).isEmpty()
-            ? 0.0
-            : ((Number) ((List<?>) book.get("price")).getFirst()).doubleValue();
+    List<?> price = assertInstanceOf(List.class, book.get("price"));
+    double currentPrice = price.isEmpty() ? 0.0 : ((Number) price.getFirst()).doubleValue();
     assertTrue(currentPrice > 0);
   }
 
@@ -562,7 +553,7 @@ class SearchServiceIntegrationTest {
     assertFalse(documents.isEmpty());
     int previousSequence = 0;
     for (Map<String, Object> book : documents) {
-      int currentSequence = ((Number) book.get("sequence_i")).intValue();
+      int currentSequence = assertInstanceOf(Number.class, book.get("sequence_i")).intValue();
       assertTrue(
           currentSequence >= previousSequence,
           "Books should be sorted by sequence_i in ascending order");
@@ -827,7 +818,7 @@ class SearchServiceIntegrationTest {
     SearchResponse result =
         searchService.search(COLLECTION_NAME, "id:book001", null, null, null, null, null);
     Map<String, Object> fields = result.documents().getFirst().fields();
-    assertEquals(1, ((Number) fields.get("sequence_i")).intValue());
+    assertEquals(1, assertInstanceOf(Number.class, fields.get("sequence_i")).intValue());
     assertEquals(List.of("George R.R. Martin"), fields.get("author_ss"));
     assertFalse(fields.containsKey("id"), "the uniqueKey is the hit's id, not one of its fields");
   }

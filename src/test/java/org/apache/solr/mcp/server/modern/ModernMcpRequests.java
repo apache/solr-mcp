@@ -17,7 +17,9 @@
 package org.apache.solr.mcp.server.modern;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.json.JsonMapper;
@@ -60,20 +62,24 @@ final class ModernMcpRequests {
     return JSON.readValue(json, new TypeReference<>() {});
   }
 
-  /** The {@code result} object of a JSON-RPC response, failing loudly on a JSON-RPC error. */
+  /** The value of {@code key} in a JSON object, failing with the whole object if it is missing. */
   @SuppressWarnings("unchecked")
+  static <T> T required(Map<String, Object> json, String key) {
+    return (T) Objects.requireNonNull(json.get(key), () -> "no " + key + " in " + json);
+  }
+
+  /** The {@code result} object of a JSON-RPC response, failing loudly on a JSON-RPC error. */
   static Map<String, Object> result(String json) {
     Map<String, Object> response = parse(json);
     if (response.containsKey("error")) {
       throw new AssertionError("Expected a result but got a JSON-RPC error: " + json);
     }
-    return (Map<String, Object>) response.get("result");
+    return required(response, "result");
   }
 
   /** The text of the first content block of a {@code tools/call} result. */
-  @SuppressWarnings("unchecked")
   static String firstText(Map<String, Object> callToolResult) {
-    var content = (java.util.List<Map<String, Object>>) callToolResult.get("content");
-    return (String) content.getFirst().get("text");
+    List<Map<String, Object>> content = required(callToolResult, "content");
+    return required(content.getFirst(), "text");
   }
 }
