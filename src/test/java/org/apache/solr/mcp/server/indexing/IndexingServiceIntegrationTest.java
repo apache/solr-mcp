@@ -822,6 +822,49 @@ class IndexingServiceIntegrationTest {
     assertEquals(List.of("Horror"), beta.getFieldValues("genres"));
   }
 
+  /**
+   * The JDK parser that checks the payload misses the end of a CDATA section at {@code ]]]>} when
+   * the document declares XML 1.1, so it reads the command as text; Solr's Woodstox parser reads an
+   * element and runs it. Solr runs commands as it streams, so the document must survive, whatever
+   * the call returns.
+   */
+  @Test
+  void indexXmlDocuments_commandOnlySolrsParserSeesDeletesNothing() throws Exception {
+    indexingService.indexXmlDocuments(
+        COLLECTION_NAME, "<add><doc><field name='id'>xml-survivor</field></doc></add>");
+
+    indexingService.indexXmlDocuments(
+        COLLECTION_NAME,
+        "<?xml version='1.1'?><add><![CDATA[]]]>"
+            + "<delete><id>xml-survivor</id></delete>]]></add>");
+
+    solrClient.commit(COLLECTION_NAME);
+    assertEquals(
+        1,
+        solrClient
+            .query(COLLECTION_NAME, new SolrQuery("id:xml-survivor"))
+            .getResults()
+            .getNumFound());
+  }
+
+  /** The payload is rewritten before it is sent, which must not change a field value. */
+  @Test
+  void indexXmlDocuments_keepsFieldValuesExactly() throws Exception {
+    indexingService.indexXmlDocuments(
+        COLLECTION_NAME,
+        "<add><doc><field name='id'>xml-exact</field><field name='body_s'>"
+            + "a&#13;b\r\nc\t&lt;d&gt; &amp; ]]&gt; <![CDATA[<delete/>]]> \u4e2d \ud83d\ude00"
+            + "</field></doc></add>");
+
+    assertEquals(
+        "a\rb\nc\t<d> & ]]> <delete/> \u4e2d \ud83d\ude00",
+        solrClient
+            .query(COLLECTION_NAME, new SolrQuery("id:xml-exact"))
+            .getResults()
+            .getFirst()
+            .getFirstValue("body_s"));
+  }
+
   @Test
   void indexXmlDocuments_forwardsSolrUpdateXmlAndRejectsCommands() throws Exception {
     IndexingResult result =
@@ -851,6 +894,11 @@ class IndexingServiceIntegrationTest {
         () ->
             indexingService.indexXmlDocuments(
                 COLLECTION_NAME, "<delete><id>xml-001</id></delete>"));
+    assertThrows(
+        DocumentProcessingException.class,
+        () ->
+            indexingService.indexXmlDocuments(
+                COLLECTION_NAME, "<add><delete><id>xml-001</id></delete></add>"));
     assertEquals(
         1,
         solrClient.query(COLLECTION_NAME, new SolrQuery("id:xml-001")).getResults().getNumFound());

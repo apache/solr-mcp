@@ -88,9 +88,9 @@ import org.springframework.stereotype.Service;
  *   <li><strong>Document path</strong> (JSON, Markdown): the server converts the input into {@link
  *       SolrInputDocument}s and sends them in an update request, so it knows every document and
  *       reports how many Solr accepted and their field names.
- *   <li><strong>Content-stream path</strong> (CSV, XML): the server sends the payload unchanged as
- *       a {@link ContentStreamUpdateRequest}, and Solr's update handler reads it. Solr accepts or
- *       rejects the payload as a whole and its response carries no document count.
+ *   <li><strong>Content-stream path</strong> (CSV, XML): the server sends the payload as a {@link
+ *       ContentStreamUpdateRequest}, and Solr's update handler reads it. Solr accepts or rejects
+ *       the payload as a whole and its response carries no document count.
  * </ul>
  *
  * <p><strong>JSON Document Processing:</strong>
@@ -274,6 +274,7 @@ public class IndexingService {
       @McpToolParam(description = COLLECTION_PARAM_DESCRIPTION) String collection,
       @McpToolParam(description = "Documents to index: a JSON array with one object per document")
           List<Map<String, Object>> documents) {
+    SolrCalls.requireCollectionName(collection);
     List<SolrInputDocument> schemalessDocuments =
         indexingDocumentCreator.createSchemalessDocumentsFromJson(documents);
     return indexAsDocuments(collection, Format.json, schemalessDocuments);
@@ -310,6 +311,7 @@ public class IndexingService {
   public IndexingResult indexCsvDocuments(
       @McpToolParam(description = COLLECTION_PARAM_DESCRIPTION) String collection,
       @McpToolParam(description = "CSV string containing documents to index") String csv) {
+    SolrCalls.requireCollectionName(collection);
     ContentStreamUpdateRequest request = new ContentStreamUpdateRequest(UPDATE_PATH);
     request.setParam(CSV_HEADER_PARAM, Boolean.TRUE.toString());
     request.addContentStream(new ContentStreamBase.StringStream(csv, CSV_CONTENT_TYPE));
@@ -320,8 +322,9 @@ public class IndexingService {
    * Indexes documents supplied in Solr's update XML format ({@code <add><doc><field
    * name="...">...</field></doc></add>}) by streaming the payload to Solr's update handler. The
    * only server-side step is {@link SolrUpdateXml}: the same grammar carries {@code <delete>} and
-   * {@code <commit>} commands that an indexing tool must not send, so the root element must be
-   * {@code <add>}. Solr parses the payload and accepts or rejects it as a whole.
+   * {@code <commit>} commands that an indexing tool must not send, so the document may hold only
+   * {@code <add>}, {@code <doc>} and {@code <field>} elements, and Solr is sent the block written
+   * out again. Solr parses the payload and accepts or rejects it as a whole.
    *
    * @param collection the name of the Solr collection to index documents into
    * @param xml a Solr {@code <add>} block
@@ -349,9 +352,10 @@ public class IndexingService {
   public IndexingResult indexXmlDocuments(
       @McpToolParam(description = COLLECTION_PARAM_DESCRIPTION) String collection,
       @McpToolParam(description = "Solr update XML: an <add> block of <doc> elements") String xml) {
-    SolrUpdateXml.requireAddBlock(xml);
+    SolrCalls.requireCollectionName(collection);
+    String addBlock = SolrUpdateXml.rewriteAddBlock(xml);
     ContentStreamUpdateRequest request = new ContentStreamUpdateRequest(UPDATE_PATH);
-    request.addContentStream(new ContentStreamBase.StringStream(xml, ClientUtils.TEXT_XML));
+    request.addContentStream(new ContentStreamBase.StringStream(addBlock, ClientUtils.TEXT_XML));
     return indexAsContentStream(collection, request, Format.xml);
   }
 
@@ -440,6 +444,7 @@ public class IndexingService {
               description =
                   "Markdown documents to index, one string per document, each optionally starting with YAML front matter")
           List<String> documents) {
+    SolrCalls.requireCollectionName(collection);
     List<SolrInputDocument> schemalessDocuments = new ArrayList<>();
     for (String markdown : documents) {
       schemalessDocuments.addAll(

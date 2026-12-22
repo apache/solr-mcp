@@ -4,7 +4,7 @@
 
 Defines what the four indexing tools (`index-json-documents`, `index-csv-documents`, `index-xml-documents`, `index-markdown-documents`) report after a successful indexing call.
 
-The tools take one of two paths. On the **document path** (JSON, Markdown) the server converts the input into Solr documents and sends them in an update request, so it knows every document. On the **content-stream path** (CSV, XML) the server sends the payload unchanged as a content stream, and Solr's update handler reads it.
+The tools take one of two paths. On the **document path** (JSON, Markdown) the server converts the input into Solr documents and sends them in an update request, so it knows every document. On the **content-stream path** (CSV, XML) the server sends the payload as a content stream (CSV unchanged, XML checked and written out again), and Solr's update handler reads it.
 
 ## ADDED Requirements
 

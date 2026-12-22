@@ -536,6 +536,7 @@ public class CollectionService {
       generateOutputSchema = true)
   public CollectionMetrics getCollectionStats(
       @McpToolParam(description = "Solr collection to get stats/metrics for") String collection) {
+    SolrCalls.requireCollectionName(collection);
     String actualCollection = extractCollectionName(collection);
     String notFound = SolrCalls.collectionNotFound(actualCollection);
 
@@ -911,6 +912,7 @@ public class CollectionService {
           COLLECTION_NOT_FOUND, SOLR_UNREACHABLE, PING_FAILED or QUERY_FAILED.""")
   public HealthStatus checkHealth(
       @McpToolParam(description = "Solr collection") String collection) {
+    SolrCalls.requireCollectionName(collection);
     String actualCollection = extractCollectionName(collection);
     SolrPingResponse pingResponse;
     try {

@@ -30,8 +30,8 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>The counts and field names are present only for the document path, where the server converts
  * the input into Solr documents itself (JSON and Markdown), and then all four are present. On the
- * content-stream path (CSV and XML) the payload goes to Solr unchanged, and Solr's update response
- * carries no document count, so for those formats all four are absent.
+ * content-stream path (CSV and XML) Solr's update handler parses the payload, and Solr's update
+ * response carries no document count, so for those formats all four are absent.
  *
  * @param collection the collection the documents were indexed into
  * @param format the input format of the call

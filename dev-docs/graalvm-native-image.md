@@ -142,7 +142,7 @@ unconditionally; on the JVM path it is simply a no-op.
 responses (`JsonResponseParser` on `HttpJdkSolrClient`) and `XMLRequestWriter`
 for updates, in place of SolrJ's JavaBin defaults. The request writer only
 serializes `UpdateRequest` document batches (`index-json-documents`,
-`index-markdown-documents`); the CSV and XML tools post their payload as given,
+`index-markdown-documents`); the CSV and XML tools post their payload as text,
 and every other request carries its own body.
 
 Neither choice is needed for the native image. SolrJ's JavaBin classes use no

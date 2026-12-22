@@ -23,6 +23,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrServerException;
+import org.apache.solr.client.solrj.util.SolrIdentifierValidator;
 import org.apache.solr.common.SolrErrorWrappingException;
 import org.apache.solr.common.SolrException;
 import org.apache.solr.common.util.Utils;
@@ -31,6 +32,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.slf4j.event.Level;
+import org.springframework.util.StringUtils;
 
 /**
  * Runs a call to Solr from an MCP tool and turns its failures into errors the client can act on.
@@ -147,6 +149,13 @@ public final class SolrCalls {
   /** Error text for a Solr error with no HTTP status, which SolrJ reports as code 0. */
   static final String UNKNOWN_STATUS_ERROR = "Solr returned an error";
 
+  static final String BLANK_COLLECTION_NAME = "Collection name must not be blank";
+
+  /** Follows {@link #LIST_COLLECTIONS_HINT} when the name is a comma-separated list. */
+  static final String ALIAS_HINT =
+      " To search several collections at once, use an alias that points to them: list-aliases"
+          + " shows the existing ones and create-alias makes one.";
+
   /** Remediation hint naming the {@code list-collections} tool. */
   public static final String LIST_COLLECTIONS_HINT =
       ". Hint: call list-collections to see available collections.";
@@ -205,9 +214,9 @@ public final class SolrCalls {
   }
 
   /**
-   * The translation of a Solr 404: what the call named does not exist. It is an {@link
-   * IllegalArgumentException}, so a tool reports it like any other refused request, while a
-   * resource can tell it apart and report the MCP not-found error.
+   * What the call named does not exist: the translation of a Solr 404, or a collection name Solr
+   * does not allow. It is an {@link IllegalArgumentException}, so a tool reports it like any other
+   * refused request, while a resource can tell it apart and report the MCP not-found error.
    */
   public static final class NotFoundException extends IllegalArgumentException {
 
@@ -239,6 +248,35 @@ public final class SolrCalls {
    */
   public static String collectionNotFound(String collection) {
     return "collection '" + collection + "' was not found" + LIST_COLLECTIONS_HINT;
+  }
+
+  /**
+   * Checks a collection name before it is used in a request path. SolrJ joins the name into the
+   * request URL unescaped, so a name holding {@code /} and {@code ?} would replace the path and
+   * parameters of the request, and a read-only tool could then send any admin command. Every tool
+   * that passes a caller's collection name to {@link org.apache.solr.client.solrj.SolrClient} calls
+   * this first. Names sent as request parameters are escaped and do not need it.
+   *
+   * @param collection the collection or alias name the client supplied
+   * @throws NotFoundException if the name is blank or is not one Solr allows: no such collection
+   *     can exist, so a resource reports it like any other missing collection
+   */
+  public static void requireCollectionName(String collection) {
+    if (collection.isBlank()) {
+      throw new NotFoundException(BLANK_COLLECTION_NAME);
+    }
+    try {
+      SolrIdentifierValidator.validateCollectionName(collection);
+    } catch (SolrException _) {
+      // The hint starts with its own period, and Solr's message ends with one.
+      String rule =
+          StringUtils.trimTrailingCharacter(
+              SolrIdentifierValidator.getIdentifierMessage(
+                  SolrIdentifierValidator.IdentifierType.COLLECTION, collection),
+              '.');
+      String aliasHint = collection.contains(",") ? ALIAS_HINT : "";
+      throw new NotFoundException(rule + LIST_COLLECTIONS_HINT + aliasHint);
+    }
   }
 
   /**

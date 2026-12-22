@@ -23,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -277,11 +278,46 @@ public abstract class McpContractConformanceTestBase {
                                 McpToolFailures.missingTargetText(tool))));
   }
 
-  /** A resource of a collection that does not exist is a JSON-RPC error naming the hint. */
+  /**
+   * SolrJ joins the collection name into the request URL unescaped, so a name holding a path and a
+   * query would turn a read tool's request into any admin command. Every tool that takes a
+   * collection must refuse such a name, and the collection it names must survive.
+   */
+  @Test
+  void noToolRunsAnAdminCommandHiddenInACollectionName() throws Exception {
+    String victim = "contract-injection-victim";
+    callTool("create-collection", Map.of(NAME, victim));
+    String injected = "admin/collections?action=DELETE&name=" + victim + "&x=";
+
+    for (var entry : McpToolFailures.MISSING_TARGET_ARGUMENTS.entrySet()) {
+      String tool = entry.getKey();
+      if (!entry.getValue().containsKey("collection")) {
+        continue;
+      }
+      Map<String, Object> arguments = new HashMap<>(entry.getValue());
+      arguments.put("collection", injected);
+      Map<String, Object> result = callTool(tool, arguments);
+      assertEquals(Boolean.TRUE, result.get("isError"), () -> tool + ": " + result);
+      if (!"get-cluster-status".equals(tool)) { // sends the name as an escaped parameter
+        assertTrue(result.toString().contains("Invalid collection"), () -> tool + ": " + result);
+      }
+      assertTrue(
+          String.valueOf(callTool("list-collections", Map.of())).contains(victim),
+          () -> tool + " deleted the collection");
+    }
+  }
+
+  /**
+   * A resource of a collection that does not exist is a JSON-RPC error naming the hint. A name Solr
+   * does not allow, such as one with a leading hyphen, is a collection that cannot exist.
+   */
   @TestFactory
   Stream<DynamicTest> everyCollectionResourceOfAMissingCollectionIsNotFound() {
-    return Stream.of("schema", "fields")
-        .map(resource -> "solr://" + McpToolFailures.MISSING_COLLECTION + "/" + resource)
+    return Stream.of(McpToolFailures.MISSING_COLLECTION, "-not-a-name")
+        .flatMap(
+            collection ->
+                Stream.of("schema", "fields")
+                    .map(resource -> "solr://" + collection + "/" + resource))
         .map(
             uri ->
                 DynamicTest.dynamicTest(

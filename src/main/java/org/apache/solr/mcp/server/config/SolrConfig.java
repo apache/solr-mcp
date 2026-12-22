@@ -172,7 +172,7 @@ public class SolrConfig {
 
     // JSON responses and XML document batches, on the JVM and in the native image
     // alike. XMLRequestWriter only serializes UpdateRequests (index-json-documents,
-    // index-markdown-documents); the CSV and XML tools post their payload as given.
+    // index-markdown-documents); the CSV and XML tools post their payload as text.
     // Neither is a native-image requirement (SolrJ's JavaBin classes use no
     // reflection); both keep the traffic readable.
     // Force HTTP/1.1: the JDK HttpClient's HTTP/2 transport intermittently
