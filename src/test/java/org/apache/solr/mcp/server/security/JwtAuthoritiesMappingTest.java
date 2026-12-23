@@ -39,6 +39,9 @@ import org.springframework.test.context.TestPropertySource;
  * {@link JwtAuthenticationConverter} to extract custom claims and map them to {@code SCOPE_}
  * authorities without requiring custom converter code.
  */
+// Every test is in a @Nested class. SonarCloud's automatic analysis has no JUnit on its classpath,
+// so it cannot resolve @Nested and reports this class as having no tests.
+@SuppressWarnings("java:S2187")
 class JwtAuthoritiesMappingTest {
 
   private static Set<String> getAuthorityStrings(JwtAuthenticationConverter converter, Jwt jwt) {
