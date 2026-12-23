@@ -524,10 +524,9 @@ public class CollectionService {
           counts from the index, and cache and request handler statistics. Use it when \
           asked how big a collection is, to confirm documents landed after indexing, or to \
           look into slow queries. It does not describe fields; use list-fields for the \
-          fields that hold data. Returns index (numDocs, segmentCount), query (time and \
-          total results of a match-all probe), caches (lookups, hit ratio, evictions and \
-          size of each searcher cache) and handlers (request, error and timeout counts and \
-          timings for /select and /update). Before Solr 9.11 and 10.1, numDocs and \
+          fields that hold data. Returns index (numDocs, segmentCount), caches (lookups, hit \
+          ratio, evictions and size of each searcher cache), handlers (request, error and \
+          timeout counts and timings for /select and /update) and metricsCore. Before Solr 9.11 and 10.1, numDocs and \
           segmentCount of a collection with more than one shard are one shard's. caches and \
           handlers are those of the one core named in metricsCore, not the whole collection, \
           and are omitted when Solr's /admin/metrics API does not provide them; this is \
