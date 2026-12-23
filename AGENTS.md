@@ -8,7 +8,7 @@ Solr MCP Server is a Spring AI Model Context Protocol (MCP) server that enables 
 
 - **Status:** Apache incubating project (v1.0.0-SNAPSHOT)
 - **Java:** 25+ (centralized in build.gradle.kts)
-- **Framework:** Spring Boot 4.2.0, Spring AI 2.1.0
+- **Framework:** Spring Boot 4.2, Spring AI 2.1 (exact versions in `gradle/libs.versions.toml`)
 - **License:** Apache 2.0
 
 ## Ask before doing
@@ -32,10 +32,12 @@ These reach outside the checkout and cannot be taken back. Ask a human first, ev
 ./gradlew assemble                 # Build without tests (faster)
 
 # Testing
-./gradlew test                               # Run all tests
+./gradlew test                               # Run all tests (unit + integration)
+./gradlew unitTest                           # Unit tests only, no Docker needed
+./gradlew integrationTest                    # Tests tagged "integration" (Testcontainers)
 ./gradlew test --tests SearchServiceTest     # Run specific test class
-./gradlew test --tests "*IntegrationTest"    # Run integration tests
 ./gradlew test jacocoTestReport              # Tests with coverage report
+./gradlew eval                               # LLM tool-selection evals (needs OPENAI_API_KEY; never part of build)
 
 # SBOM (Software Bill of Materials)
 ./gradlew cyclonedxBom                       # Generate build/reports/cyclonedx/application.cdx.json
@@ -66,7 +68,8 @@ These reach outside the checkout and cannot be taken back. Ask a human first, ev
 # packaged jar/Docker/native image or to start the boot-ignored `lgtm` service.
 docker compose up -d && ./gradlew bootRun    # STDIO mode (default)
 # HTTP mode enables it (application-http.properties), so bootRun auto-starts/stops
-# compose.yaml's solr/zoo via the developmentOnly spring-boot-docker-compose starter.
+# compose.yaml's solr/zoo, plus keycloak from its `http` compose profile, via the
+# developmentOnly spring-boot-docker-compose starter.
 PROFILES=http ./gradlew bootRun    # HTTP mode
 ```
 
@@ -138,7 +141,8 @@ Packages without tools:
 
 - `config/` - `SolrConfig` (the SolrJ client: `JsonResponseParser` reads responses, `XMLRequestWriter`
   sends updates), `SolrConfigurationProperties` (`solr.*`), `SolrNativeHints`,
-  `InstallOpenTelemetryAppender`, `ModernStdioTransportConfiguration` (STDIO under `MCP_PROTOCOL=modern`)
+  `InstallOpenTelemetryAppender`, `ModernStdioTransportConfiguration` (STDIO under `MCP_PROTOCOL=modern`),
+  `McpResourceErrorsConfiguration` (the resource error codes of the protocol revision being served)
 - `security/` - HTTP profile only, both off when `HTTP_SECURITY_ENABLED=false`:
   `HttpSecurityConfiguration` (OAuth2 resource server; `/mcp` is open at the URL level, `/actuator/**`
   other than health needs a token) and `MethodSecurityConfiguration`, which enables the
@@ -146,9 +150,11 @@ Packages without tools:
   three scope expressions (`READ`, `WRITE`, `ADMIN` for `solr:read`, `solr:write`, `solr:admin`)
   that every tool, resource, prompt and completion declares. A new endpoint takes the scope of what
   it does, and an entry in `McpToolRegistrationTest.EXPECTED_ENDPOINT_SCOPES`
-- `solrj/` - `NamedLists`, typed reads of the values in SolrJ `NamedList` responses
+- `solrj/` - `NamedLists`, typed reads of the values in SolrJ `NamedList` responses, and
+  `SolrCalls.SolrCall`, the functional interface for a call that throws SolrJ's checked exceptions
+  (not to be confused with `util/SolrCalls`, which runs one)
 - `util/` - `SolrCalls`, which runs every tool's Solr calls and translates their failures (see
-  "MCP contracts" below); `McpResults`, which builds the prompt, resource and completion results;
+  "MCP contracts" below); `ResourceErrors`, the JSON-RPC errors a failed resource read throws; `McpResults`, which builds the prompt, resource and completion results;
   `PromptArguments`, the `collection` argument name shared by the collection-scoped prompts and
   `CollectionService`'s `@McpComplete` handlers (they must match byte-for-byte or completion fails
   at runtime); `ResourceUris`, the resource URIs shared by `@McpResource` and `@McpComplete`; and
@@ -161,7 +167,7 @@ Why the project is built this way (Spring AI MCP, Jib): "Design Decisions" in
 
 Every tool, resource, prompt and completion accepts and returns types the server owns. Solr's response shapes are an implementation detail the server maps away. The rules, from the `mcp-contracts` spec of the `typed-mcp-contracts` OpenSpec change (#306):
 
-- **Tools** return records and set `@McpTool(generateOutputSchema = true)`. The client then gets an `outputSchema` and `structuredContent`, and the SDK adds the same JSON as a text block. The SDK also validates each result against the schema, so a mismatch fails the call. A tool that returns a `List` (`list-aliases`, `list-collections`, `list-fields`) leaves the flag off: MCP 2025-11-25 restricts an `outputSchema` to an object root, so the list goes out as JSON text.
+- **Tools** return records and set `@McpTool(generateOutputSchema = true)`. The client then gets an `outputSchema` and `structuredContent`, and the SDK adds the same JSON as a text block. The SDK also validates each result against the schema, so a mismatch fails the call. A tool that returns a `List` (`list-aliases`, `list-collections`, `list-configsets`, `list-fields`) leaves the flag off: MCP 2025-11-25 restricts an `outputSchema` to an object root, so the list goes out as JSON text.
 - **Tool descriptions** answer three questions, in this order: what the tool does, when an agent should call it, and what it returns. The *when* sentence names the sibling tool wherever two are easy to confuse (`get-schema` and `list-fields`, `check-health` and `get-collection-stats`). The *returns* sentence names the result's properties as they appear on the wire. For the list tools, which publish no `outputSchema`, it is the only place a client learns the shape. Check every claim against the method body and the record, because a model trusts the description over its own guess. For example, `list-collections` went from "List solr collections" to:
 
   > List the names of all collections in the Solr cluster. Call this first when the user has not named a collection, to check that a collection exists before searching or indexing, or to pick a free name for create-collection. Aliases are not included; use list-aliases for those. Returns a list of objects with name; empty when the cluster has no collections.
@@ -176,7 +182,7 @@ Every tool, resource, prompt and completion accepts and returns types the server
   - any other `SolrServerException` or `IOException`: that Solr could not be reached.
 
   The translated exception has no cause, because Spring AI appends the root cause's message and SolrJ's messages quote the Solr URL; `SolrCalls` logs the original at `warn`. It is an `IllegalArgumentException` when Solr refused the request because of something in it, and an `IllegalStateException` otherwise. `check-health` is the exception to the rule: it catches its failures and returns a fixed `HealthStatus.Reason`.
-- **Resources** throw an `McpError` from `util/ResourceErrors`, never another exception: a `SolrCalls.NotFoundException` (a Solr 404) becomes the not-found error with `data.uri` (`-32002` on the 2025 revisions, `-32602` on 2026-07-28, picked by `McpResourceErrorsConfiguration` with the same `spring.ai.mcp.server.protocol` condition as the transport), and anything else `-32603` with the resource's fixed text. Spring AI 2.1.0 passes the `McpError` through only on 2026-07-28; on the 2025 revisions its callback wraps it in `-32602` with the method and class name, because it tests the reflective call's `InvocationTargetException` rather than its cause.
+- **Resources** throw an `McpError` from `util/ResourceErrors`, never another exception: a `SolrCalls.NotFoundException` (a Solr 404) becomes the not-found error with `data.uri` (`-32002` on the 2025 revisions, `-32602` on 2026-07-28, picked by `McpResourceErrorsConfiguration` with the same `spring.ai.mcp.server.protocol` condition as the transport), and anything else `-32603` with the resource's fixed text. Spring AI 2.1.1 passes the `McpError` through only on 2026-07-28; on the 2025 revisions its callback wraps it in `-32602` with the method and class name, because it tests the reflective call's `InvocationTargetException` rather than its cause.
 - **Prompts** return `GetPromptResult` through `McpResults.prompt(description, role, text)`. Pick the role by speaker: `Role.USER` for instructions or a request to the model, which is every current prompt; `Role.ASSISTANT` only for text the model should treat as its own earlier reply. The service that declares a prompt holds its name and description as `*_PROMPT` and `*_PROMPT_DESCRIPTION` constants, and the description is shared with the annotation. A prompt name that `CollectionService` completes is public, so its `@McpComplete` references the same constant.
 - **Resources** return `McpResults.jsonResource(request.uri(), json)`, with the same JSON as the matching tool. The method takes the `ReadResourceRequest` Spring AI injects next to any URI-template variables, so the content echoes the URI the client read.
 - **Completions** return `McpResults.completion(matches, limit)`, which reports `total` and `hasMore`.
@@ -218,8 +224,8 @@ document count, so for CSV and XML those four are absent.
 
 Both transports speak the 2025 MCP revisions by default (`stateless` HTTP, `streamable`
 STDIO; up to 2025-11-25). `MCP_PROTOCOL=modern` switches either one to the 2026-07-28
-revision, served by the modern server in MCP Java SDK 2.2.0 (the first GA SDK release
-with it) that Spring AI 2.1.0 auto-configures. It is opt-in because the revisions are not
+revision, served by the modern server in MCP Java SDK 2.2 (the first GA SDK line
+with it) that Spring AI 2.1 auto-configures. It is opt-in because the revisions are not
 wire-compatible. See [docs/modern-protocol.md](docs/modern-protocol.md).
 
 Configuration files: `application-stdio.properties`, `application-http.properties`
@@ -300,6 +306,7 @@ buildpacks (`bootBuildImage -Pnative`). Key configuration:
     `SolrInputField`, `FacetField`, `FacetField.Count`
   - **Solr API model types** used by `CoreAdminResponse.getCoreStatus()`:
     `SolrJerseyResponse`, `ErrorInfo`, `CoreStatusResponse` and their nested types
+  - **SolrJ schema request types**: `AnalyzerDefinition`, `FieldTypeDefinition`
   - **MCP tool response records** (invisible to AOT because the MCP framework uses
     generic `Object` dispatch): `Alias`, `AliasDeletion`, `ClusterStatus` and its nested
     records, `ConfigSet`, `Collection`,
@@ -348,8 +355,8 @@ changed these things; keep them in mind when reading older docs or PRs:
   export via OTLP. The `micrometer-tracing-bridge-otel` + manual OTel BOM approach and the
   Prometheus registry (`/actuator/prometheus`) are gone.
 - **MCP SDK:** `io.modelcontextprotocol.sdk:mcp`, with the Jackson 3 module
-  (`mcp-json-jackson3`), at the version Spring AI depends on (2.2.0 under Spring AI
-  2.1.0). There is no separate SDK pin; Spring AI 2.0.1 needed one via `mcp-bom`.
+  (`mcp-json-jackson3`), at the version Spring AI depends on (2.2.1 under Spring AI
+  2.1.1). There is no separate SDK pin; Spring AI 2.0.1 needed one via `mcp-bom`.
 - **Span naming:** `@Observed` spans use `ClassName#methodName` (PascalCase) instead of
   the earlier `class-name#method-name` (kebab-case).
 
@@ -375,12 +382,16 @@ Details: [dev-docs/sbom-and-license.md](dev-docs/sbom-and-license.md).
 - **Unit tests** (`*Test.java`): Mocked dependencies, fast execution. Mockito-based
   unit tests are `@DisabledInNativeImage` because ByteBuddy proxies don't survive
   GraalVM's closed-world assumption.
-- **Integration tests** (`*IntegrationTest.java`, `*DirectTest.java`): Real Solr via
-  Testcontainers. Run as part of `./gradlew build` (JVM) and `./gradlew nativeTest -Pnative`
+- **Integration tests** (`@Tag("integration")`): Real Solr or another container via
+  Testcontainers. Most are named `*IntegrationTest.java`, but not all (`DistributedTracingTest`,
+  `MethodSecurityEnforcementTest`), so select them with `./gradlew integrationTest`, not a name filter. Run as part of `./gradlew build` (JVM) and `./gradlew nativeTest -Pnative`
   (native test binary).
 - **Docker tests** (`containerization/`): Tagged `@Tag("docker-integration")`, only
   run via `./gradlew dockerIntegrationTest`. They drive a built Docker image as a
   black-box subject under test.
+- **LLM evals** (`eval/`): Tagged `@Tag("llm-eval")`, only run via `./gradlew eval`, which needs
+  Docker and `OPENAI_API_KEY`. The harness is for checking that a model given only the server's
+  instructions and tool descriptions picks the right tool and arguments (#256).
 - **JSON assertions** go through JsonPath, using Spring Framework's
   `org.springframework.test.json.JsonContent` (json-path ships with
   `spring-boot-starter-test`): `assertThat(new JsonContent(text)).extractingPath("$.a.b").isEqualTo(...)`,
@@ -466,13 +477,14 @@ The Solr Docker image used in tests is pinned as `test-image-solr` in `gradle/li
 
 ### Solr 10 Compatibility
 
-Solr 10.0.0 is fully supported with the JSON wire format. The `/admin/mbeans` endpoint was
-removed in Solr 10; `getCacheMetrics()` and `getHandlerMetrics()` now catch `RuntimeException`
-(which covers `RemoteSolrException`) so they degrade gracefully and return `null`. Tests that
-check `caches` and `handlers` already handle their absence.
+Solr 10 is supported with the JSON wire format, except for the cache and handler statistics of
+`get-collection-stats`. Those come from `/admin/metrics` with `wt=json`, and Solr 10 answers that
+with HTTP 400 because it serves only the Prometheus and OpenMetrics formats. `fetchMetrics()`
+catches the failure, so `caches`, `handlers` and `metricsCore` are left out of the result. Tests
+that check them already handle their absence.
 
 Remaining known differences from Solr 9:
-- **`/admin/mbeans` removed:** Cache and handler stats from `getCollectionStats()` will always be `null` on Solr 10. A future migration to `/admin/metrics` will restore these metrics.
+- **No JSON metrics:** restoring the cache and handler stats on Solr 10 means reading the Prometheus format and Solr 10's metric names.
 - **Metrics migration:** Dropwizard metrics replaced by OpenTelemetry. Metric names switch to snake_case in Solr 10.
 - **SolrJ base URL:** Already uses root URLs — **no change needed**.
 - **SolrJ version:** `solr-solrj` is on 10.1.0 (`gradle/libs.versions.toml`). 10.1.0 reads Luke's per-field `docs` as a `long`, which distributed Luke on Solr 9.11+/10.1+ needs once a count summed across shards passes 2^31, and requires a `ResponseParser`'s `getContentTypes()` to return the same `Set` instance on every call. Jetty artifacts are declared versionless and managed by Spring Boot's BOM, so there is no separate Jetty pin to update. Note the client is *newer* than the default test server: `solr.test.image` defaults to `solr:9.9.0-slim`, so the standard build exercises a SolrJ 10 client against Solr 9.9.
@@ -481,6 +493,8 @@ Remaining known differences from Solr 9:
 
 Environment variables:
 - `SOLR_URL`: Solr URL (default: `http://localhost:8983/solr/`)
+- `SOLR_USERNAME` / `SOLR_PASSWORD`: HTTP Basic credentials for Solr (optional; no authentication
+  unless both are set)
 - `PROFILES`: Transport mode (`stdio` or `http`)
 - `MCP_PROTOCOL`: MCP spec revision. Unset = 2025 revisions (`stateless` HTTP, `streamable`
   STDIO); `modern` = 2026-07-28. Sets `spring.ai.mcp.server.protocol`; fixed at build time in
@@ -488,6 +502,10 @@ Environment variables:
 - `HTTP_SECURITY_ENABLED`: HTTP mode is secured by default (`true`); `false` turns off OAuth2
   and the `@PreAuthorize` checks
 - `OAUTH2_ISSUER_URI`: OAuth2 issuer URL (HTTP mode only)
+- `OAUTH2_AUTHORITIES_CLAIM_EXPRESSION`: SpEL expression that reads the scopes from the token
+  (HTTP mode only; default: the `scope` claim, else `scp`)
+- `MCP_CORS_ALLOWED_ORIGINS`: comma-separated CORS origins (HTTP mode only; default: the MCP
+  Inspector's `http://localhost:6274` and `http://127.0.0.1:6274`)
 - `OTEL_SAMPLING_PROBABILITY`: trace sampling rate (default `1.0`)
 - `OTEL_TRACES_URL` / `OTEL_METRICS_URL` / `OTEL_LOGS_URL`: OTLP/HTTP endpoints
   (default `http://localhost:4318/v1/{traces,metrics,logs}`). Each is a complete
