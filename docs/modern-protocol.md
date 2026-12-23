@@ -2,8 +2,8 @@
 
 Solr MCP Server can serve the
 [2026-07-28 revision](https://modelcontextprotocol.io/specification/2026-07-28) of the
-Model Context Protocol. The server is the modern one in MCP Java SDK 2.2.0, the first GA
-SDK release to support that revision, as auto-configured by Spring AI 2.1.0.
+Model Context Protocol. The server is the modern one in MCP Java SDK 2.2, the first GA
+SDK line to support that revision, as auto-configured by Spring AI 2.1.
 
 It is **opt-in**. The 2026-07-28 revision is not wire-compatible with the 2025 revisions,
 and most clients in use today (MCP Inspector, Claude Desktop, the Java, Python and TypeScript
@@ -104,15 +104,13 @@ sent the moment it starts.
 
 ## Spring AI 2.1 STDIO workaround
 
-In Spring AI 2.1.0, the modern STDIO transport has two problems
-when the server runs without a web server, as it does in the STDIO profile:
-
-1. The SDK's stdin reader runs on daemon threads and Spring AI does not block on it, so the
-   JVM exits as soon as startup finishes and the first request gets no answer.
-2. The reader starts before the application context has finished starting, so a request sent
-   right at launch can fail with `-32602` (`clientCapabilities is malformed`), `-32603`, or no
-   answer at all.
+Spring AI 2.1 starts the modern STDIO transport's stdin reader before the application context
+has finished starting. With 2.1.0, a request sent right at launch could fail with `-32602`
+(`clientCapabilities is malformed`), `-32603`, or no answer at all, and 2.1.1 still starts the
+reader at the same point.
 
 `ModernStdioTransportConfiguration` replaces the transport bean in modern STDIO mode only. It
 starts reading stdin once the application is ready and keeps the JVM alive on a non-daemon
-thread until stdin closes. It can be removed once Spring AI fixes both upstream.
+thread until stdin closes. The keep-alive was needed because Spring AI 2.1.0 let the JVM exit as
+soon as startup finished; 2.1.1 fixed that. The class can be removed once Spring AI also waits for
+the application to be ready.

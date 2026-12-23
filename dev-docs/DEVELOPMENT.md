@@ -179,7 +179,7 @@ Unit tests use mocked dependencies for fast, isolated testing:
 
 ```bash
 # Run all unit tests
-./gradlew test
+./gradlew unitTest
 
 # Run specific test class
 ./gradlew test --tests SearchServiceTest
@@ -194,7 +194,7 @@ Integration tests use Testcontainers to spin up real Solr instances:
 
 ```bash
 # Run integration tests
-./gradlew test --tests "*IntegrationTest"
+./gradlew integrationTest
 ```
 
 ### Docker Integration Tests
@@ -228,11 +228,10 @@ Tests run against the Solr image pinned as `test-image-solr` in `gradle/libs.ver
 
 **Tested compatible versions:** 9.4, 9.9, 9.10, 9.11, 10.
 
-**Solr 10 notes.** Solr 10 is fully supported with the JSON wire format. The `/admin/mbeans`
-endpoint was removed in Solr 10, so `getCacheMetrics()`/`getHandlerMetrics()` catch
-`RuntimeException` and return `null` — `caches`/`handlers` from `get-collection-stats`
-are therefore always absent on Solr 10 (a future migration to `/admin/metrics` will restore
-them). SolrJ is on 10.1.0; since the pinned test image is Solr 9.9, the standard
+**Solr 10 notes.** Solr 10 is supported with the JSON wire format, except that `caches` and
+`handlers` from `get-collection-stats` are always absent. The server reads them from
+`/admin/metrics` as JSON, and Solr 10 serves only the Prometheus and OpenMetrics formats there.
+SolrJ is on 10.1.0; since the pinned test image is Solr 9.9, the standard
 build runs a SolrJ 10 client against a Solr 9.9 server.
 
 ### Test with MCP Inspector
@@ -442,22 +441,29 @@ Standard debugging works normally:
 
 ### Adding a New MCP Tool
 
-1. Create a new method in an existing service or new service class
-2. Annotate with `@McpTool`:
+1. Add a method to the service class that owns the Solr API you call. It returns a record, not a
+   `String`, a `Map` or a SolrJ type, and runs its Solr calls through `util/SolrCalls`:
    ```java
+   @PreAuthorize(McpAuthorities.READ)
    @McpTool(
-       name = "tool_name",
-       description = "What this tool does"
-   )
-   public String myTool(
-       @McpToolParam(description = "Parameter description")
-       String param
-   ) {
-       // Implementation
+       name = "kebab-case-name",
+       annotations = @McpTool.McpAnnotations(readOnlyHint = true),
+       generateOutputSchema = true,
+       description = "What it does. When to call it. What it returns.")
+   public SomeResult myTool(
+       @McpToolParam(description = "Solr collection") String collection) {
+     return SolrCalls.call(
+         "Doing the thing failed",
+         SolrCalls.collectionNotFound(collection),
+         () -> /* SolrJ request, mapped to SomeResult */);
    }
    ```
-3. Add tests
-4. Update documentation
+2. Follow "MCP contracts" in [AGENTS.md](../AGENTS.md): the description's three parts, when to
+   leave `generateOutputSchema` off, and how failures are reported.
+3. Register every new response record in `config/SolrNativeHints.java`.
+4. Add tests, including the entries `McpToolRegistrationTest` (scope),
+   `McpContractConformanceTestBase` (sample arguments) and `McpToolFailures` (missing target) ask for.
+5. Update the README tables, `THREAT_MODEL.md` and `CHANGELOG.md`.
 
 ### Adding a New Document Format
 

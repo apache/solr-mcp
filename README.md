@@ -147,7 +147,7 @@ Slash-command-style workflow templates that walk the assistant through a canonic
 | `setup-collection` | `name`, `purpose` (optional) | Pick configset / shards / replication factor, create the collection, verify it |
 | `view-schema` | `collection` | Read-only schema walkthrough |
 | `design-schema` | `collection`, `datasetDescription`, `sampleDocument` (optional) | Choose field types and apply additive schema changes |
-| `index-data` | `collection`, `format` (`json` / `csv` / `xml`), `sample` (optional) | Pick the right indexing tool and confirm the result |
+| `index-data` | `collection`, `format` (`json` / `csv` / `xml` / `markdown`), `sample` (optional) | Pick the right indexing tool and confirm the result |
 | `search-collection` | `collection`, `question` | Translate a natural-language question into a Solr query |
 
 ### Completions
@@ -209,6 +209,7 @@ The server reads configuration from environment variables. The essentials:
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `SOLR_URL` | Solr base URL | `http://localhost:8983/solr/` |
+| `SOLR_USERNAME` / `SOLR_PASSWORD` | HTTP Basic Authentication credentials for Solr; set both or neither | unset (no authentication) |
 | `PROFILES` | Transport mode: `stdio` (default, for Claude Desktop) or `http` (remote / multi-client) | `stdio` |
 | `MCP_PROTOCOL` | MCP spec revision: the 2025 revisions today's clients speak (default), or `modern` for the [2026-07-28 revision](docs/modern-protocol.md) | `stateless` (HTTP), `streamable` (STDIO) |
 
