@@ -134,7 +134,7 @@ For OAuth2 configuration with supported providers:
 
 ## Questions or Need Help?
 
-- **Slack:** [`#solr-mcp`](https://the-asf.slack.com/archives/C09TVG3BM1P) in the `the-asf` workspace
+- **Slack:** [`#solr-dev`](https://the-asf.slack.com/archives/CEKUCUNE9) in the `the-asf` workspace, shared with Apache Solr
 - **Issues:** [GitHub Issues](https://github.com/apache/solr-mcp/issues) for bugs or feature requests
 - **Discussions:** [GitHub Discussions](https://github.com/apache/solr-mcp/discussions) for questions or ideas
 - **Mailing lists:** Shared with Apache Solr — see [mailing lists](https://solr.apache.org/community.html#mailing-lists-chat)

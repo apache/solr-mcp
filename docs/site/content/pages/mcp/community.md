@@ -14,8 +14,8 @@ Available lists can be [found here]({filename}/pages/community.md#mailing-lists-
 
 #### Slack ####
 
-* The project's main Slack channel is `#solr-mcp` in the `the-asf` organization.
-  Link: <https://the-asf.slack.com/archives/C09TVG3BM1P>
+* The project uses `#solr-dev` in the `the-asf` organization, shared with Apache Solr.
+  Link: <https://the-asf.slack.com/archives/CEKUCUNE9>
 
 ## Issue tracker ##
 
