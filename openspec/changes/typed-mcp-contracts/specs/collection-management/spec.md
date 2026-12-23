@@ -17,27 +17,33 @@ Defines the contracts for listing collections (`list-collections` and the `solr:
 - **WHEN** the cluster has no collections
 - **THEN** the result is `[]`
 
-### Requirement: Collection metrics report index, query, cache and handler statistics
+### Requirement: Collection metrics report index, cache and handler statistics
 `get-collection-stats` SHALL return:
 - `index`, with `numDocs` and `segmentCount`.
-- `query`, the statistics of the probe query.
-- `caches` and `handlers`, when the Solr version reports them.
+- `caches` and `handlers`, when Solr's `/admin/metrics` API reports them as JSON.
+- `metricsCore`, the name of the one core `caches` and `handlers` were read from, when Solr reports metrics.
+
+The tool SHALL NOT send a query to the collection, because Solr's handler and cache counters are cumulative and would count it.
 
 Property names are the server's camelCase names, for example `hitRatio`.
 
 #### Scenario: Solr 9
 - **WHEN** a client reads the stats of a collection on Solr 9
-- **THEN** the result has `index`, `query`, `caches` and `handlers`, and no timestamp
+- **THEN** the result has `index`, `caches`, `handlers` and `metricsCore`, and no timestamp
 
-#### Scenario: Solr 10 without the mbeans endpoint
+#### Scenario: Solr 10 without JSON metrics
 - **WHEN** a client reads the stats of a collection on Solr 10
-- **THEN** the result has `index` and `query` and omits `caches` and `handlers`
+- **THEN** the result has `index` and omits `caches`, `handlers` and `metricsCore`
+
+#### Scenario: Reading the stats twice
+- **WHEN** a client reads the stats of a collection twice and nothing else queries it
+- **THEN** the `/select` request count is the same in both results
 
 ### Requirement: Health is reported as a typed verdict
 `check-health` SHALL return:
 - `collection` and `healthy`.
 - When healthy: `pingMillis` and `numDocs`.
-- When not healthy: `reason`, one of the server's fixed phrases.
+- When not healthy: `reason`, one of `COLLECTION_NOT_FOUND`, `SOLR_UNREACHABLE`, `PING_FAILED` and `QUERY_FAILED`.
 
 An unhealthy collection is a result, not a tool error.
 
