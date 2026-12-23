@@ -498,7 +498,7 @@ tasks.register<Test>("eval") {
 //   ./gradlew dockerIntegrationTest -Pnative                   # Paketo native-stdio image
 //   ./gradlew dockerIntegrationTest -Pnative -Pprofile=http    # Paketo native-http image
 //
-// Test selection per image mode (Image × Mode matrix in CLAUDE.md):
+// Test selection per image mode (Image × Mode matrix in AGENTS.md):
 //   Jib JVM: stdio smoke + http endpoint + MCP stdio (Jib has clean stdout)
 //   Native stdio: stdio smoke + MCP stdio (no http servlet beans)
 //   Native http: http endpoint test (AOT'd for servlet)
