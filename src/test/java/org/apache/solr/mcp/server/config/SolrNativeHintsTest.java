@@ -165,7 +165,7 @@ class SolrNativeHintsTest {
   void registersCollectionSchemaRecordHints() {
     // Jackson builds the input records for add-fields and add-field-types (constructors) and
     // writes every record out through its accessors (methods), so both are needed.
-    for (String record :
+    for (String type :
         List.of(
             "org.apache.solr.mcp.server.schema.CollectionSchema",
             "org.apache.solr.mcp.server.schema.CollectionSchema$Field",
@@ -179,12 +179,12 @@ class SolrNativeHintsTest {
             "org.apache.solr.mcp.server.schema.IndexedField$FlagNameSerializer")) {
       assertTrue(
           RuntimeHintsPredicates.reflection()
-              .onType(TypeReference.of(record))
+              .onType(TypeReference.of(type))
               .withMemberCategories(
                   MemberCategory.INVOKE_DECLARED_CONSTRUCTORS,
                   MemberCategory.INVOKE_DECLARED_METHODS)
               .test(hints),
-          record);
+          type);
     }
   }
 
