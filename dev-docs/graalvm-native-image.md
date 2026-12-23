@@ -158,6 +158,8 @@ it is the path the native tests run.
   `SolrInputDocument`, `SolrInputField`, `FacetField`, `FacetField.Count`.
   These are the JSON response containers and indexing inputs reflected over at
   runtime.
+- **Solr API model types**: `SolrJerseyResponse`, `ErrorInfo`, `CoreStatusResponse` and their
+  nested types, which `CoreAdminResponse.getCoreStatus()` deserializes through Jackson.
 - **SolrJ schema request types** — `AnalyzerDefinition`, `FieldTypeDefinition`.
   No current code path reaches them reflectively: `add-field-types` builds both
   with setters, and SolrJ reads them back through getters into `NamedList`s
@@ -168,13 +170,17 @@ it is the path the native tests run.
   `add-fields` / `add-field-types` arguments. Like the MCP tool response
   records below, the MCP framework handles them as `Object`, so AOT can't see
   them; they're registered by name in the same list.
-- **MCP tool response records** — `Alias`, `AliasDeletion`, `Collection`,
+- **MCP tool response records** — `Alias`, `AliasDeletion`, `ClusterStatus` and its nested records,
+  `ConfigSet`, `SortClause`, `Collection`,
   `CollectionCreationResult`, `HealthStatus` (and `HealthStatus$Reason`),
   `CollectionMetrics` with its nested stats records, `SearchResponse` (with its
   nested `SearchHit`, `FacetField` and `FacetValue`),
   `SchemaUpdateResult`, `IndexingResult` and `IndexingResult$Format`. These are records the MCP framework dispatches via generic
   `Object`, so AOT can't see them. They're registered by name with
   `registerTypeIfPresent`.
+- **Spring AI's `DefaultMetaProvider`**, which `MetaUtils` instantiates reflectively.
+- **SolrJ's `EnvToSyspropMappings.properties` and `DeprecatedSystemPropertyMappings.properties`**,
+  which `EnvUtils` loads in its static initializer.
 - **`logback-spring.xml` resource.** Registered as a resource pattern as
   belt-and-braces for the non-AOT path; under AOT Boot replays the serialized
   logback model instead. Logback's own pre-Spring status output, which would
@@ -200,7 +206,7 @@ it is the path the native tests run.
 
 Spring Boot 4 provides idiomatic OpenTelemetry via
 `spring-boot-starter-opentelemetry` (traces, metrics, and OTLP log export); the
-OTel logback appender (`opentelemetry-logback-appender-1.0`, `2.28.1-alpha`) is
+OTel logback appender (`opentelemetry-logback-appender-1.0`) is
 declared separately in the version catalog. The appender ships **no**
 native-image reachability metadata, and its `LoggingEventMapper` holds static
 `AttributeKey` fields (via `InternalAttributeKeyImpl`) that land in the image
@@ -288,8 +294,16 @@ docker run -p 8080:8080 --rm -e PROFILES=http \
   and re-runs the STDIO black-box scenarios against it;
   `-Pnative -Pprofile=http` does the same for the native-http image and its HTTP
   scenarios. The native-stdio image skips the HTTP test (no servlet beans in its
-  closed world) and vice versa. See the Image × Mode test-coverage table in
-  `AGENTS.md`.
+  closed world) and vice versa.
+
+Each `dockerIntegrationTest` invocation builds a different image and runs the tests that image
+supports. Together they cover all four image × mode combinations:
+
+| Gradle invocation                                          | Image built                       | Tests that run                                                                                              |
+|------------------------------------------------------------|-----------------------------------|-------------------------------------------------------------------------------------------------------------|
+| `./gradlew dockerIntegrationTest`                          | Jib JVM `solr-mcp:<v>`            | `DockerImageStdioIntegrationTest` (smoke) + `DockerImageMcpClientStdioIntegrationTest` (MCP STDIO protocol) + `DockerImageHttpIntegrationTest` (HTTP endpoint) |
+| `./gradlew dockerIntegrationTest -Pnative`                 | Paketo `solr-mcp:<v>-native-stdio` | `DockerImageStdioIntegrationTest` + `DockerImageMcpClientStdioIntegrationTest`                                |
+| `./gradlew dockerIntegrationTest -Pnative -Pprofile=http`  | Paketo `solr-mcp:<v>-native-http`  | `DockerImageHttpIntegrationTest`                                                                              |
 
 Note that Mockito-based unit tests are `@DisabledInNativeImage` — ByteBuddy
 proxies don't survive GraalVM's closed-world assumption.
