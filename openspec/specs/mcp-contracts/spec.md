@@ -1,17 +1,17 @@
-# Spec Delta
+# mcp-contracts Specification
 
 ## Purpose
 
 Defines the contract rules every MCP tool, resource, prompt and completion of the Solr MCP server follows. Clients see stable, typed shapes owned by the server rather than Solr's own response formats.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Tools that return an object publish an output schema
 Every tool whose result is a JSON object SHALL publish an `outputSchema` in `tools/list`. Every successful call SHALL return `structuredContent` that conforms to it. A tool whose result is a JSON array SHALL NOT publish one, because MCP 2025-11-25 restricts an `outputSchema` to an object root; it returns the array as JSON text.
 
 #### Scenario: Listing tools shows output schemas
 - **WHEN** a client calls `tools/list`
-- **THEN** every tool that returns an object has a non-empty `outputSchema` of type `object`, and `list-aliases` and `list-collections`, which return arrays, have none
+- **THEN** every tool that returns an object has a non-empty `outputSchema` of type `object`, and `list-aliases`, `list-collections`, `list-configsets` and `list-fields`, which return arrays, have none
 
 #### Scenario: A call's structured content matches its schema
 - **WHEN** a client calls any tool that publishes an `outputSchema`, with valid arguments, and the call succeeds
@@ -47,7 +47,7 @@ A tool that cannot do what was asked SHALL fail the call, so the client receives
 - **THEN** the client receives `isError: true` and no result object
 
 #### Scenario: Solr cannot be reached
-- **WHEN** any tool is called while Solr is unreachable
+- **WHEN** any tool except `check-health`, which reports the failure as its result, is called while Solr is unreachable
 - **THEN** the client receives a result with `isError: true` and server-written text, not a JSON-RPC protocol error
 
 #### Scenario: A successful mutation has no status flag
@@ -66,7 +66,7 @@ Error text and result properties that describe a failure SHALL NOT include the S
 
 #### Scenario: A health check fails
 - **WHEN** `check-health` is called on a collection whose ping fails
-- **THEN** the result's `reason` is one of the server's fixed phrases, and the underlying exception text appears only in the server log
+- **THEN** the result's `reason` is one of the server's fixed values, and the underlying exception text appears only in the server log
 
 #### Scenario: Solr rejects a request
 - **WHEN** `search` sorts on a field the collection does not have

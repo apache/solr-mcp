@@ -47,7 +47,7 @@ An analyzer object SHALL have `charFilters`, `tokenizer` and `filters`. Each com
 - **THEN** `tokenizer` is `{"name":"standard","parameters":{}}` and `filters` is `[{"name":"lowercase","parameters":{}}]`
 
 ### Requirement: Listed fields are a list with effective properties and document counts
-`list-fields` SHALL return `fields` as a list ordered by field name. Each entry has:
+`list-fields` SHALL return a JSON array with one entry per field, ordered by field name. Each entry has:
 - `name` and `type`.
 - `flags`, the list of properties in effect for the field, named by SolrJ's `FieldFlag` constants (`INDEXED`, `STORED`, `DOC_VALUES`, `MULTI_VALUED`, …).
 - `docs`, the number of documents with terms in the field; 0 when Solr does not count them.

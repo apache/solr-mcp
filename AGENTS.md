@@ -159,7 +159,7 @@ Why the project is built this way (Spring AI MCP, Jib): "Design Decisions" in
 
 ### MCP contracts
 
-Every tool, resource, prompt and completion accepts and returns types the server owns. Solr's response shapes are an implementation detail the server maps away. The rules, from the `mcp-contracts` spec of the `typed-mcp-contracts` OpenSpec change (#306):
+Every tool, resource, prompt and completion accepts and returns types the server owns. Solr's response shapes are an implementation detail the server maps away. The rules, specified in [openspec/specs/mcp-contracts](openspec/specs/mcp-contracts/spec.md) (#306):
 
 - **Tools** return records and set `@McpTool(generateOutputSchema = true)`. The client then gets an `outputSchema` and `structuredContent`, and the SDK adds the same JSON as a text block. The SDK also validates each result against the schema, so a mismatch fails the call. A tool that returns a `List` (`list-aliases`, `list-collections`, `list-fields`) leaves the flag off: MCP 2025-11-25 restricts an `outputSchema` to an object root, so the list goes out as JSON text.
 - **Tool descriptions** answer three questions, in this order: what the tool does, when an agent should call it, and what it returns. The *when* sentence names the sibling tool wherever two are easy to confuse (`get-schema` and `list-fields`, `check-health` and `get-collection-stats`). The *returns* sentence names the result's properties as they appear on the wire. For the list tools, which publish no `outputSchema`, it is the only place a client learns the shape. Check every claim against the method body and the record, because a model trusts the description over its own guess. For example, `list-collections` went from "List solr collections" to:
