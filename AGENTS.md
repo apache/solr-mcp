@@ -83,45 +83,14 @@ Three published image artifacts cover the full transport × runtime matrix:
 | `solr-mcp:<v>-native-stdio`    | Paketo    | `./gradlew bootBuildImage -Pnative`                      | ✅    | ❌   |
 | `solr-mcp:<v>-native-http`     | Paketo    | `./gradlew bootBuildImage -Pnative -Pprofile=http`       | ❌    | ✅   |
 
-Why three images:
+- Jib's JVM image has a plain `java -jar` entrypoint, so stdout stays clean for STDIO and `PROFILES`
+  picks the transport at runtime. It is multi-arch (amd64 + arm64).
+- Do not build the JVM image with Paketo: its launcher writes to stdout before the JVM starts and
+  breaks MCP STDIO ([libjvm#482](https://github.com/paketo-buildpacks/libjvm/issues/482)).
+- A native image serves one transport only, because Spring AOT fixes the profile at build time.
 
-- **Jib's JVM image is dual-mode** because Jib uses a clean `java -jar`
-  entrypoint with no launcher script. Stdout stays clean for MCP STDIO, and
-  runtime `PROFILES=http` switches to web mode.
-- **Paketo's JVM image is unsuitable for stdio** — its `libjvm` helpers
-  (memory calculator, NMT, ca-certificates) write 6 lines to stdout before
-  the JVM, breaking MCP's JSON-RPC stream. Verified via
-  `DockerImageMcpClientStdioIntegrationTest`. Filed upstream as
-  [paketo-buildpacks/libjvm#482](https://github.com/paketo-buildpacks/libjvm/issues/482).
-  We use Jib for the JVM image instead.
-- **Native images must AOT-pin to one profile** because Spring AOT bakes
-  `spring.main.web-application-type` into the binary; activating both profiles
-  picks `servlet` (http overrides stdio) and forces Tomcat to start regardless
-  of runtime `PROFILES`. So one native image per profile.
-
-Run examples:
-
-```bash
-# STDIO — Jib JVM (default profile is stdio)
-docker run -i --rm -e SOLR_URL=http://host.docker.internal:8983/solr/ solr-mcp:latest
-
-# STDIO — native (faster startup, smaller image)
-docker run -i --rm -e SOLR_URL=http://host.docker.internal:8983/solr/ solr-mcp:latest-native-stdio
-
-# HTTP — Jib JVM
-docker run -p 8080:8080 --rm -e PROFILES=http \
-    -e OTEL_TRACES_URL=http://host.docker.internal:4318/v1/traces \
-    -e OTEL_METRICS_URL=http://host.docker.internal:4318/v1/metrics \
-    -e OTEL_LOGS_URL=http://host.docker.internal:4318/v1/logs \
-    -e SOLR_URL=http://host.docker.internal:8983/solr/ solr-mcp:latest
-
-# HTTP — native
-docker run -p 8080:8080 --rm -e PROFILES=http \
-    -e OTEL_TRACES_URL=http://host.docker.internal:4318/v1/traces \
-    -e OTEL_METRICS_URL=http://host.docker.internal:4318/v1/metrics \
-    -e OTEL_LOGS_URL=http://host.docker.internal:4318/v1/logs \
-    -e SOLR_URL=http://host.docker.internal:8983/solr/ solr-mcp:latest-native-http
-```
+`docker run` commands and the full reasoning: "Image variants" in
+[dev-docs/DEPLOYMENT.md](dev-docs/DEPLOYMENT.md#image-variants--why-three-images).
 
 ## Architecture
 
@@ -174,14 +143,11 @@ Every tool, resource, prompt and completion accepts and returns types the server
 - **Optional record components** are `@Nullable`, with `@JsonInclude(NON_NULL)` on the record. Spring AI reads `@Nullable` through Spring's `Nullness` and leaves the component out of `required`.
 - **Shapes** use only property names the server defines. Leave out Solr's response header, flag encodings, comma-joined lists and `@JsonAnySetter` catch-alls. The open maps are user content: document `fields`, and the class-specific `parameters` of field types, analyzers and analyzer components.
 - **Failures** are `RuntimeException`s, which Spring AI turns into a `tools/call` result with `isError: true`. A result reports what happened, with no `success`/`message` flags and no timestamps from the server's clock. Never declare a checked exception on an `@McpTool` method: Spring AI 2.1 rethrows one, and the client gets a bare JSON-RPC `-32603` (#213).
-- **Solr calls** in a tool go through `util/SolrCalls.call(operation, notFound, call)`, which runs the call and translates SolrJ's failures (design D9 of `typed-mcp-contracts`). The error text is `operation` followed by:
-  - a 404: the caller's `notFound` text, usually `SolrCalls.collectionNotFound(collection)`, which names `list-collections` (`SolrCalls.ADMIN_API_NOT_FOUND` for tools that name no collection);
-  - a 401 or 403: that Solr denied access;
-  - any other 4xx `SolrException`: Solr's reason, then the caller's `ReasonHint`. A 5xx gets the fixed `Solr returned an error (HTTP <code>)` and an operator hint, never Solr's reason, which describes Solr's internals (node names, ZooKeeper hosts, paths) the client cannot act on. The reason is passed on only from a `RemoteSolrException` that SolrJ built from the `error` object of Solr's JSON response (`getRemoteErrorObject() != null`): it is that object's `msg`, read with SolrJ's `Utils.getObjectByPath`, never `getMessage()`, where SolrJ puts the `errorClass` Solr 10 sends in front of it. For a `RemoteSolrException` from a node the request was forwarded to, it is that node's `details[0]/remoteError` message; for a Schema API `SolrErrorWrappingException`, `SolrErrorWrappingException.constructMessage` adds each command's errors from `details`. Every quoted `Error from server at <host>: ` is removed, and any other URL (scheme in any case) and any SolrCloud node name (`host:port_context`) is replaced. Every other message, such as SolrJ's `Expected mime type ... but got text/html.` followed by an HTML error page that names the request path, gets the fixed `Solr returned an error (HTTP <code>)` instead;
-  - a timeout (`HttpTimeoutException` in the cause chain): that Solr did not answer in time;
-  - any other `SolrServerException` or `IOException`: that Solr could not be reached.
+- **Solr calls** in a tool go through `util/SolrCalls.call(operation, notFound, call)`, which runs the call and turns SolrJ's failures into error text the client can act on. `notFound` is the text for a 404, usually `SolrCalls.collectionNotFound(collection)`, which names `list-collections` (`SolrCalls.ADMIN_API_NOT_FOUND` for tools that name no collection). Its Javadoc has the full table of failures. Two rules must survive any change to it:
+  - Solr's own reason reaches the client only for a refused request (a 4xx) and only when it comes from the `error` object of Solr's JSON response, never from `getMessage()`. A 5xx or an HTML error page gets fixed text. URLs, hosts and node names are always removed.
+  - The translated exception has no cause, because Spring AI appends the root cause's message and SolrJ's messages quote the Solr URL. `SolrCalls` logs the original instead.
 
-  The translated exception has no cause, because Spring AI appends the root cause's message and SolrJ's messages quote the Solr URL; `SolrCalls` logs the original at `warn`. It is an `IllegalArgumentException` when Solr refused the request because of something in it, and an `IllegalStateException` otherwise. `check-health` is the exception to the rule: it catches its failures and returns a fixed `HealthStatus.Reason`.
+  `check-health` is the exception: it catches its failures and returns a fixed `HealthStatus.Reason`.
 - **Resources** throw an `McpError` from `util/ResourceErrors`, never another exception: a `SolrCalls.NotFoundException` (a Solr 404) becomes the not-found error with `data.uri` (`-32002` on the 2025 revisions, `-32602` on 2026-07-28, picked by `McpResourceErrorsConfiguration` with the same `spring.ai.mcp.server.protocol` condition as the transport), and anything else `-32603` with the resource's fixed text. Spring AI 2.1.1 passes the `McpError` through only on 2026-07-28; on the 2025 revisions its callback wraps it in `-32602` with the method and class name, because it tests the reflective call's `InvocationTargetException` rather than its cause.
 - **Prompts** return `GetPromptResult` through `McpResults.prompt(description, role, text)`. Pick the role by speaker: `Role.USER` for instructions or a request to the model, which is every current prompt; `Role.ASSISTANT` only for text the model should treat as its own earlier reply. The service that declares a prompt holds its name and description as `*_PROMPT` and `*_PROMPT_DESCRIPTION` constants, and the description is shared with the annotation. A prompt name that `CollectionService` completes is public, so its `@McpComplete` references the same constant.
 - **Resources** return `McpResults.jsonResource(request.uri(), json)`, with the same JSON as the matching tool. The method takes the `ReadResourceRequest` Spring AI injects next to any URI-template variables, so the content echoes the URI the client read.
@@ -266,75 +232,26 @@ If an HTTP-mode startup fails with no output, look for a `logback.xml` on the cl
 Why each rule holds, the AOT logback model and the init order:
 [dev-docs/logging.md](dev-docs/logging.md).
 
-### Docker image strategy
-
-Two toolchains, three image artifacts; see **Image × Mode matrix** above for the images and
-why Paketo is not used for the JVM image. Jib's JVM image is multi-arch (amd64 + arm64) and
-serves both transports; the two Paketo native images are AOT-pinned to one transport each.
-
 ### GraalVM Native Image
 
-Native image is enabled via `-Pnative`. The native binary is compiled by the
-`org.graalvm.buildtools.native` plugin (`nativeCompile`) or via Paketo
-buildpacks (`bootBuildImage -Pnative`). Key configuration:
+`-Pnative` turns on everything native; `-Pprofile=stdio|http` (default `stdio`) picks the one
+transport the binary serves. Rules:
 
-- **Opt-in flag:** `val nativeBuild = project.hasProperty("native")` in
-  `build.gradle.kts`. The `graalvm-native` plugin is applied conditionally on
-  this flag, and the entire `graalvmNative { ... }` configuration block runs
-  only under `-Pnative`. `nativeCompile`, `nativeTest`, and the native variant
-  of `bootBuildImage` all require `-Pnative`.
-- **Per-profile AOT pin:** `processAot` runs with
-  `--spring.profiles.active=$nativeProfile` where `nativeProfile` is `stdio`
-  by default or `http` if `-Pprofile=http` is passed. Activating both profiles
-  during AOT picks `servlet` and forces Tomcat regardless of runtime
-  `PROFILES`, breaking stdio — hence one native image per profile. The MCP
-  protocol revision is frozen the same way: Spring AI picks the modern server
-  with `@ConditionalOnProperty`, so `MCP_PROTOCOL` at runtime has no effect on a
-  native image (see [docs/modern-protocol.md](docs/modern-protocol.md)).
-- **Cross-platform builds:** `bootBuildImage` compiles inside a Linux builder
-  container, so it works on any host OS (macOS, Linux, Windows). Multi-arch
-  (amd64+arm64) is handled in CI via a GitHub Actions matrix; local builds
-  produce a single image for the host architecture.
-- **OTel build-time init:** the OTel logback appender (`opentelemetry-logback-appender-1.0`)
-  ships no native metadata; `--initialize-at-build-time` is set for `io.opentelemetry.api`, `io.opentelemetry.context`,
-  `io.opentelemetry.instrumentation.api`, and `io.opentelemetry.instrumentation.logback`.
-  Do **NOT** add `io.opentelemetry.instrumentation.spring` — it contains CGLIB proxies.
-- **Reflection hints:** `SolrNativeHints.java` registers hints that Spring AOT does
-  not generate automatically:
-  - **SolrJ types** (no native metadata): `QueryResponse`, `UpdateResponse`, `NamedList`,
-    `SimpleOrderedMap`, `SolrDocument`, `SolrDocumentList`, `SolrInputDocument`,
-    `SolrInputField`, `FacetField`, `FacetField.Count`
-  - **Solr API model types** used by `CoreAdminResponse.getCoreStatus()`:
-    `SolrJerseyResponse`, `ErrorInfo`, `CoreStatusResponse` and their nested types
-  - **SolrJ schema request types**: `AnalyzerDefinition`, `FieldTypeDefinition`
-  - **MCP tool response records** (invisible to AOT because the MCP framework uses
-    generic `Object` dispatch): `Alias`, `AliasDeletion`, `ClusterStatus` and its nested
-    records, `ConfigSet`, `Collection`,
-    `CollectionCreationResult`, `HealthStatus` and its `Reason`, `CollectionMetrics` and its
-    nested stats records, `SearchResponse` and its nested `SearchHit`,
-    `FacetField` and `FacetValue`, `SortClause`,
-    `SchemaUpdateResult`, `IndexingResult` and its `Format` enum, `CollectionSchema` and its
-    nested records, `IndexedField` and its `FlagNameSerializer`, and SolrJ's `FieldFlag` enum
-    (serialized in `list-fields`)
-  - **Spring AI**: `org.springframework.ai.mcp.annotation.context.DefaultMetaProvider`,
-    which `MetaUtils` instantiates reflectively
-  - **Resources**: `logback-spring.xml` (see Logging Architecture), and SolrJ's
-    `EnvToSyspropMappings.properties` / `DeprecatedSystemPropertyMappings.properties`,
-    which `EnvUtils` loads in its static initializer
-- **Wire format:** the same on the JVM and in the native image. Responses are JSON
-  (`JsonResponseParser`, chosen in #55 so the traffic is readable). Document batches go
-  out as XML through `XMLRequestWriter` instead of SolrJ's default `JavaBinRequestWriter`;
-  the writer only serializes `UpdateRequest`s, which `index-json-documents` and
-  `index-markdown-documents` send. The CSV and XML tools post their payload as given, and
-  every other request carries its own body. Neither choice is a native-image requirement:
-  SolrJ's JavaBin classes use no reflection, and `JavaBinResponseParser` passes
-  `nativeTest -Pnative` with no extra hints. XML stays for updates because it is readable
-  and it is the path the native tests run.
-- **Docker tags:** Jib JVM = `solr-mcp:<version>` (`solr-mcp:latest`).
-  Paketo native = `solr-mcp:<version>-native-stdio` /
-  `solr-mcp:<version>-native-http` (with corresponding `:latest-native-*` tags).
-- **CI:** Separate `native.yml` workflow; native failures do not block JVM-path merges.
-- **Spec:** [dev-docs/graalvm-native-image.md](dev-docs/graalvm-native-image.md)
+- **`MCP_PROTOCOL` is fixed at build time** in a native image, like the profile. Setting it at
+  runtime has no effect.
+- **Register every new MCP response record**, nested records and Jackson serializers included, in
+  `SolrNativeHints`. The MCP framework handles results as `Object`, so AOT cannot see them, and a
+  missing entry fails only in the native image.
+- **Do NOT add `io.opentelemetry.instrumentation.spring`** to the `--initialize-at-build-time`
+  arguments in `build.gradle.kts`: it holds CGLIB proxies and breaks the native build.
+- **Wire format:** JSON responses (`JsonResponseParser`) and XML document batches
+  (`XMLRequestWriter`), on the JVM and natively. Both are for readability; neither is a
+  native-image requirement.
+- **CI:** `native.yml` runs only when native-related files change, and its failures do not block
+  JVM-path merges.
+
+What is registered and why, build wiring, testing and limitations:
+[dev-docs/graalvm-native-image.md](dev-docs/graalvm-native-image.md).
 
 ### Spring Boot 4 Notes
 
@@ -437,23 +354,11 @@ Two different layers verify stdio behavior — easy to confuse:
 - `DockerImageHttpIntegrationTest` exercises the HTTP transport via real HTTP
   calls to `/actuator/health`, etc.
 
-### Image × Mode test coverage
-
-Each Gradle invocation builds a different image and runs the appropriate test
-subset. Together the three invocations cover all four image × mode combinations:
-
-| Gradle invocation                                          | Image built                       | Tests that run                                                                                              |
-|------------------------------------------------------------|-----------------------------------|-------------------------------------------------------------------------------------------------------------|
-| `./gradlew dockerIntegrationTest`                          | Jib JVM `solr-mcp:<v>`            | `DockerImageStdioIntegrationTest` (smoke) + `DockerImageMcpClientStdioIntegrationTest` (MCP STDIO protocol) + `DockerImageHttpIntegrationTest` (HTTP endpoint) |
-| `./gradlew dockerIntegrationTest -Pnative`                 | Paketo `solr-mcp:<v>-native-stdio` | `DockerImageStdioIntegrationTest` + `DockerImageMcpClientStdioIntegrationTest`                                |
-| `./gradlew dockerIntegrationTest -Pnative -Pprofile=http`  | Paketo `solr-mcp:<v>-native-http`  | `DockerImageHttpIntegrationTest`                                                                              |
-
-The native-stdio image excludes the HTTP test (no servlet beans in the closed
-world). The native-http image excludes the stdio tests (no MCP STDIO transport
-in that profile). The Jib JVM image runs all three because it serves both
-modes.
-
 ### CI coverage
+
+`dockerIntegrationTest` builds one image per invocation and runs the tests that image supports:
+all three classes for Jib, the two STDIO ones for native-stdio, the HTTP one for native-http.
+Table: "Testing" in [dev-docs/graalvm-native-image.md](dev-docs/graalvm-native-image.md#testing).
 
 `native.yml` runs `dockerIntegrationTest` over a `[stdio, http]` matrix on
 every PR that touches native-related files, so both Paketo native variants
