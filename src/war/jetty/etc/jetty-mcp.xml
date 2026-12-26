@@ -1,0 +1,71 @@
+<?xml version="1.0"?>
+<!DOCTYPE Configure PUBLIC "-//Jetty//Configure//EN" "https://www.eclipse.org/jetty/configure_10_0.dtd">
+<!--
+  Licensed to the Apache Software Foundation (ASF) under one or more
+  contributor license agreements.  See the NOTICE file distributed with
+  this work for additional information regarding copyright ownership.
+  The ASF licenses this file to You under the Apache License, Version 2.0
+  (the "License"); you may not use this file except in compliance with
+  the License.  You may obtain a copy of the License at
+
+      http://www.apache.org/licenses/LICENSE-2.0
+
+  Unless required by applicable law or agreed to in writing, software
+  distributed under the License is distributed on an "AS IS" BASIS,
+  WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+  See the License for the specific language governing permissions and
+  limitations under the License.
+-->
+<Configure id="Server" class="org.eclipse.jetty.server.Server">
+  <Ref refid="Contexts">
+    <Call name="addHandler">
+      <Arg>
+        <New class="org.eclipse.jetty.ee10.webapp.WebAppContext">
+          <Set name="contextPath">/solr-mcp</Set>
+          <Set name="war"><Property name="jetty.home"/>/solr-mcp/solr-mcp.war</Set>
+
+          <!-- With TLS on, bin/solr puts Solr's libraries on Jetty's classpath. They clash with
+               the WAR's own, so hide them. -->
+          <Get name="hiddenClassMatcher">
+            <Call name="add">
+              <Arg><Property name="jetty.home.uri"/>/solr-webapp/webapp/WEB-INF/lib/</Arg>
+            </Call>
+          </Get>
+
+          <!-- Context parameters outrank environment variables. The empty defaults keep a
+               SOLR_USERNAME meant for Solr from being used here. -->
+          <Call name="setInitParameter">
+            <Arg>solr.url</Arg>
+            <Arg><Env name="MCP_SOLR_URL"><Default>http://127.0.0.1:<Property name="solr.port.listen" default="8983"/>/solr/</Default></Env></Arg>
+          </Call>
+          <Call name="setInitParameter">
+            <Arg>solr.username</Arg>
+            <Arg><Env name="MCP_SOLR_USERNAME" default=""/></Arg>
+          </Call>
+          <Call name="setInitParameter">
+            <Arg>solr.password</Arg>
+            <Arg><Env name="MCP_SOLR_PASSWORD" default=""/></Arg>
+          </Call>
+
+          <!-- The WAR shares Solr's port and JVM: expose health only and export no telemetry. -->
+          <Call name="setInitParameter">
+            <Arg>management.endpoints.web.exposure.include</Arg>
+            <Arg>health</Arg>
+          </Call>
+          <Call name="setInitParameter">
+            <Arg>management.otlp.metrics.export.enabled</Arg>
+            <Arg>false</Arg>
+          </Call>
+          <Call name="setInitParameter">
+            <Arg>management.tracing.export.otlp.enabled</Arg>
+            <Arg>false</Arg>
+          </Call>
+          <Call name="setInitParameter">
+            <Arg>management.logging.export.otlp.enabled</Arg>
+            <Arg>false</Arg>
+          </Call>
+        </New>
+      </Arg>
+    </Call>
+  </Ref>
+</Configure>

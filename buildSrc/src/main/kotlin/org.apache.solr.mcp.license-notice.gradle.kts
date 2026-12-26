@@ -114,7 +114,7 @@ val generateBinaryNotice =
 // artifacts — the thin `jar`, `-sources`, `-javadoc` (everything except `bootJar`) — get
 // the base LICENSE/NOTICE unchanged. `configureEach` applies this to each matching jar
 // task lazily.
-tasks.withType<Jar>().matching { it.name != "bootJar" }.configureEach {
+tasks.withType<Jar>().matching { it.name != "bootJar" && it.name != "solrWar" }.configureEach {
     metaInf {
         from(licenseFile)
         from(noticeFile)
@@ -125,6 +125,15 @@ tasks.withType<Jar>().matching { it.name != "bootJar" }.configureEach {
 // `from(task.flatMap { it.outputFile })` bundles each task's output into `META-INF/`, and
 // the lazy flatMap also makes the generators run first, so no `dependsOn` is needed.
 tasks.named<Jar>("bootJar") {
+    metaInf {
+        from(generateBinaryLicense.flatMap { it.outputFile })
+        from(generateBinaryNotice.flatMap { it.outputFile })
+    }
+}
+
+// The WAR for Solr's Jetty is a binary artifact too. It bundles the bootJar's dependencies except
+// Tomcat, which these files therefore list although the WAR does not contain it.
+tasks.withType<War>().configureEach {
     metaInf {
         from(generateBinaryLicense.flatMap { it.outputFile })
         from(generateBinaryNotice.flatMap { it.outputFile })
