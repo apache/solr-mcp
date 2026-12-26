@@ -182,6 +182,7 @@ dependencies {
     implementation(libs.mcp.server.security)
     implementation(libs.spring.boot.starter.security)
     implementation(libs.spring.boot.starter.oauth2.resource.server)
+    implementation(libs.spring.security.oauth2.client)
 
     // Observability: Spring Boot 4 idiomatic OpenTelemetry support
     // spring-boot-starter-opentelemetry provides traces, metrics, and log export via OTLP
@@ -531,7 +532,7 @@ tasks.register<Test>("dockerIntegrationTest") {
     systemProperty("junit.jupiter.execution.timeout.default", "5m")
 
     if (nativeBuild) {
-        exclude("**/SolrWarIntegrationTest*")
+        exclude("**/SolrWar*")
     } else {
         val warFile = tasks.named<War>("solrWar").flatMap { it.archiveFile }
         inputs.file(warFile)

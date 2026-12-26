@@ -16,8 +16,9 @@ Solr's Jetty (one JVM, port 8983)
 The WAR serves MCP over HTTP only. For STDIO, use the [standalone server](../README.md#quick-start).
 
 > **Solr's login does not protect the MCP server.** Solr's authentication covers `/solr` and not
-> `/solr-mcp`. Every MCP caller reaches Solr with the one account you configure for the WAR. Read
-> [Security](#security) before you let others connect.
+> `/solr-mcp`. By default every MCP caller reaches Solr with the one account you configure for the WAR.
+> To call Solr as each user, see
+> [Exchange the caller's token for a Solr token](#exchange-the-callers-token-for-a-solr-token).
 
 ## Build the WAR
 
@@ -103,6 +104,7 @@ Set these as environment variables for Solr:
 |---|---|---|
 | `MCP_SOLR_URL` | Solr to connect to | `http://127.0.0.1:<Solr's port>/solr/` |
 | `MCP_SOLR_USERNAME`, `MCP_SOLR_PASSWORD` | Solr account for all MCP callers | none |
+| `MCP_SOLR_AUTH_MODE` | `token-exchange` calls Solr with a token of the caller. See [below](#exchange-the-callers-token-for-a-solr-token) | none, the account above is used |
 | `HTTP_SECURITY_ENABLED` | OAuth2 and scope checks | `true` |
 | `OAUTH2_ISSUER_URI` | OAuth2 issuer | none |
 
@@ -120,6 +122,179 @@ listen on `127.0.0.1`.
   for example `http://localhost:8983/solr-mcp/mcp`.
 - If Solr requires a login, give the WAR an account with only the permissions MCP callers should have.
 - Only the MCP and health endpoints are exposed, and no telemetry is exported.
+
+## Exchange the caller's token for a Solr token
+
+For a Solr that uses its JWT plugin. MCP forbids passing the caller's token on, so the WAR asks the identity
+provider for a second token for the same user, issued for Solr
+([RFC 8693](https://www.rfc-editor.org/rfc/rfc8693)). Solr then applies that user's roles. The MCP scopes still
+limit the tools.
+
+```
+client --token for /solr-mcp/mcp--> WAR --token for Solr--> Solr
+                                     |  ^
+                                     v  |
+                              identity provider
+```
+
+| Variable | Meaning |
+|---|---|
+| `MCP_SOLR_AUTH_MODE` | `token-exchange` |
+| `OAUTH2_ISSUER_URI` | The identity provider, the same for MCP and Solr |
+| `MCP_SOLR_EXCHANGE_CLIENT_ID`, `MCP_SOLR_EXCHANGE_CLIENT_SECRET` | The WAR's client at the identity provider |
+| `MCP_SOLR_EXCHANGE_AUDIENCE` | The audience Solr's JWT plugin expects |
+
+The identity provider has to allow the exchange. The Keycloak realm and the Solr `security.json` used in the
+test are in `src/test/resources/solr-war/`. It was tested with Keycloak 26.2 only.
+
+- The client secret can turn the callers' tokens into Solr tokens, so protect it like a password.
+- Set the audience in Solr's JWT plugin. Otherwise Solr may accept tokens issued for other applications.
+- The WAR does not start if `MCP_SOLR_USERNAME` or `HTTP_SECURITY_ENABLED=false` is set too, or if the mode
+  is unknown.
+
+### Try it yourself
+
+This walkthrough runs Keycloak 26.2 and Solr 10.1 and shows that each user gets only their own Solr rights, while
+the MCP scopes still limit the tools.
+
+You need Docker, `curl`, JDK 25, and the free ports 8983 and 18080. Run everything from the
+root of the repository, in the same terminal, because step 4 defines shell functions. The users, passwords and the
+client secret are for this trial only.
+
+| User | Password | Rights in Solr |
+|---|---|---|
+| `alice` | `alice` | Only the collection `public` |
+| `bob` | `bob` | Only the collection `secret` |
+
+**1. Build the WAR**
+
+```bash
+./gradlew solrWar
+```
+
+**2. Start Keycloak**
+
+The realm has the users, the clients and the right to exchange tokens. `sed` fills in the URL of the MCP server,
+because the tokens must be issued for exactly that URL.
+
+```bash
+mkdir -p build/walkthrough
+sed 's#MCP_SERVER_URL#http://localhost:8983/solr-mcp/mcp#' src/test/resources/solr-war/keycloak-realm.json \
+  > build/walkthrough/solr-realm.json
+
+docker network create solr-mcp-exchange
+docker run -d --rm --name solr-mcp-keycloak --network solr-mcp-exchange --network-alias keycloak \
+  -p 127.0.0.1:18080:8080 -e KC_HOSTNAME=http://keycloak:8080 \
+  -v "$PWD/build/walkthrough/solr-realm.json:/opt/keycloak/data/import/solr-realm.json:ro" \
+  quay.io/keycloak/keycloak:26.2 start-dev --import-realm
+
+until curl -sf -o /dev/null http://localhost:18080/realms/solr/.well-known/openid-configuration; do sleep 2; done
+```
+
+**3. Start Solr with the WAR**
+
+Keycloak must be up first, because the WAR reads its settings at startup. `SOLR_MODULES` turns on Solr's JWT plugin.
+`SOLR_OPTS` allows a Keycloak without TLS, for this trial only.
+
+```bash
+docker run -d --rm --name solr-mcp-exchange --network solr-mcp-exchange -p 127.0.0.1:8983:8983 \
+  -e SOLR_MODULES=jwt-auth -e SOLR_OPTS=-Dsolr.auth.jwt.outbound.http.enabled=true \
+  -e OAUTH2_ISSUER_URI=http://keycloak:8080/realms/solr \
+  -e MCP_SOLR_AUTH_MODE=token-exchange \
+  -e MCP_SOLR_EXCHANGE_CLIENT_ID=solr-mcp \
+  -e MCP_SOLR_EXCHANGE_CLIENT_SECRET=test-only-secret \
+  -e MCP_SOLR_EXCHANGE_AUDIENCE=solr \
+  -v "$PWD/build/libs/solr-mcp-1.0.0-SNAPSHOT.war:/opt/solr/server/solr-mcp/solr-mcp.war:ro" \
+  -v "$PWD/src/war/jetty/modules/mcp.mod:/opt/solr/server/modules/mcp.mod:ro" \
+  -v "$PWD/src/war/jetty/etc/jetty-mcp.xml:/opt/solr/server/etc/jetty-mcp.xml:ro" \
+  solr:10.1.0 solr-foreground --jettyconfig "--module=mcp"
+
+until curl -sf http://localhost:8983/solr-mcp/actuator/health; do sleep 2; done
+```
+
+It is ready when it prints a line with `"status":"UP"`.
+
+**4. Create two collections, turn on Solr's login and define two helpers**
+
+```bash
+curl -s "http://localhost:8983/solr/admin/collections?action=CREATE&name=public&numShards=1"
+curl -s "http://localhost:8983/solr/admin/collections?action=CREATE&name=secret&numShards=1"
+
+docker cp src/test/resources/solr-war/jwt-security.json solr-mcp-exchange:/tmp/security.json
+docker exec solr-mcp-exchange solr zk cp file:/tmp/security.json zk:/security.json -z localhost:9983
+
+until [ "$(curl -s -o /dev/null -w '%{http_code}' 'http://localhost:8983/solr/public/select?q=*:*')" = 401 ]; do sleep 1; done
+
+# token USER CLIENT: gets a token for the MCP server, valid for two minutes
+token() {
+  curl -s http://localhost:18080/realms/solr/protocol/openid-connect/token \
+    -d grant_type=password -d "client_id=$2" -d "username=$1" -d "password=$1" |
+    sed -E 's/.*"access_token":"([^"]+)".*/\1/'
+}
+
+# mcp TOKEN TOOL ARGUMENTS: calls a tool of the MCP server
+mcp() {
+  curl -s -w '\nHTTP %{http_code}\n' http://localhost:8983/solr-mcp/mcp -H "Authorization: Bearer $1" \
+    -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+    -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"'"$2"'","arguments":'"$3"'}}'
+}
+```
+
+The helper gets tokens with the user's password to keep this short. A real MCP client sends the user to a login page.
+
+**5. Call MCP as each user**
+
+```bash
+mcp "$(token alice chat)" search '{"collection":"public","query":"*:*"}'
+mcp "$(token alice chat)" search '{"collection":"secret","query":"*:*"}'
+mcp "$(token bob chat)" search '{"collection":"secret","query":"*:*"}'
+mcp "$(token bob chat)" search '{"collection":"public","query":"*:*"}'
+mcp "$(token alice chat)" create-collection '{"name":"alices"}'
+```
+
+| Call | Expected |
+|---|---|
+| `alice` searches `public` | `HTTP 200`, `"isError":false` |
+| `alice` searches `secret` | `HTTP 200`, `"isError":true`, `Solr denied access` |
+| `bob` searches `secret` | `HTTP 200`, `"isError":false` |
+| `bob` searches `public` | `HTTP 200`, `"isError":true`, `Solr denied access` |
+| `alice` creates a collection | `HTTP 200`, `"isError":true`, `Access Denied`. The MCP server refuses it, because the token has only the scope `solr:read` |
+
+**6. Check that tokens are not mixed up**
+
+```bash
+# The caller's own token, sent straight to Solr
+curl -s -o /dev/null -w 'HTTP %{http_code}\n' -H "Authorization: Bearer $(token alice chat)" \
+  'http://localhost:8983/solr/public/select?q=*:*'
+
+# A token issued for another application
+mcp "$(token alice other-app)" search '{"collection":"public","query":"*:*"}'
+
+# A token that may not be exchanged
+mcp "$(token alice chat-noexchange)" search '{"collection":"public","query":"*:*"}'
+docker logs solr-mcp-exchange 2>&1 | grep 'Token exchange refused'
+```
+
+| Call | Expected |
+|---|---|
+| Own token sent to Solr | `HTTP 401`. It was issued for the MCP server and not for Solr |
+| Token for another application | `HTTP 401` from the MCP server |
+| Token that may not be exchanged | `HTTP 200`, `"isError":true` with a general error, and the reason `Token exchange refused` in the log |
+
+**7. Clean up**
+
+```bash
+docker stop solr-mcp-exchange solr-mcp-keycloak
+docker network rm solr-mcp-exchange
+```
+
+This also deletes the containers and the collections.
+
+The same checks run as a test, together with 200 parallel calls by both users:
+
+```bash
+./gradlew dockerIntegrationTest --tests '*SolrWarTokenExchangeIntegrationTest'
+```
 
 ## Troubleshooting
 
@@ -176,7 +351,8 @@ operator configures OAuth2 or turns security off. The next section compares the 
 
 This is an open design question. The options were tried on Solr 10.1 with one node, the collections
 `public` and `secret`, and users with different rights to them. Only option 3 with a Solr login was not
-run; its result follows from the shared account. The WAR on this branch has options 1 to 3. Options 4 to 6 come from a separate prototype.
+run; its result follows from the shared account. The WAR on this
+branch has options 1 to 3 and 6. Options 4 and 5 come from a separate prototype.
 
 | Option | Solr without a login | Solr with a login |
 |---|---|---|
