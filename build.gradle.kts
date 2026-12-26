@@ -84,6 +84,11 @@ java {
     withJavadocJar()
 }
 
+// The JAR runs on Java 21, the minimum of Solr 10. The build and the images stay on JDK 25.
+tasks.compileJava {
+    options.release = 21
+}
+
 // ASF release policy requires every distributed artifact to carry the project's
 // LICENSE and NOTICE files. This is handled by the `org.apache.solr.mcp.license-notice`
 // convention plugin (buildSrc/): the source-form jars (thin jar, -sources, -javadoc)
@@ -526,6 +531,14 @@ tasks.register<Test>("dockerIntegrationTest") {
     systemProperty("junit.jupiter.execution.timeout.default", "5m")
 
     if (nativeBuild) {
+        exclude("**/SolrWarIntegrationTest*")
+    } else {
+        val warFile = tasks.named<War>("solrWar").flatMap { it.archiveFile }
+        inputs.file(warFile)
+        doFirst { systemProperty("solr.mcp.war", warFile.get().asFile.absolutePath) }
+    }
+
+    if (nativeBuild) {
         // Native images are tagged solr-mcp:<v>-native-<profile>; tests append
         // this suffix to BuildInfoReader.getDockerImageName().
         systemProperty("solr.mcp.docker.image.tag.suffix", "-native-$nativeProfile")
@@ -700,4 +713,28 @@ if (nativeBuild) {
     tasks.named<JavaExec>("processAot") {
         args("--spring.profiles.active=$nativeProfile")
     }
+}
+
+// WAR for Solr's own Jetty (prototype, #346)
+// ==========================================
+// The `war` plugin is not applied on purpose: Jib and bootBuildImage detect it and would package
+// the WAR instead of the JAR. A plain War task has no such effect.
+
+val solrWar =
+    tasks.register<War>("solrWar") {
+        description = "Assembles the WAR that runs inside Solr's Jetty."
+        group = LifecycleBasePlugin.BUILD_GROUP
+        webXml = file("src/war/WEB-INF/web.xml")
+        classpath(
+            sourceSets.main.get().output,
+            // Solr's Jetty is the server, so leave out the embedded one.
+            configurations.productionRuntimeClasspath.get().filter { "tomcat" !in it.name },
+        )
+        metaInf {
+            from("src/war/jetty") { into("jetty") }
+        }
+    }
+
+tasks.assemble {
+    dependsOn(solrWar)
 }

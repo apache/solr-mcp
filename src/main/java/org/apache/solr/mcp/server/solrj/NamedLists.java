@@ -82,7 +82,7 @@ public final class NamedLists {
     }
     try {
       return fromText.apply(value.toString());
-    } catch (NumberFormatException _) {
+    } catch (NumberFormatException ignored) {
       return null;
     }
   }

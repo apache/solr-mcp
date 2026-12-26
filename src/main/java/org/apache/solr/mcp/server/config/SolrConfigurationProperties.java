@@ -154,7 +154,7 @@ public record SolrConfigurationProperties(
     URI uri;
     try {
       uri = URI.create(url);
-    } catch (IllegalArgumentException _) {
+    } catch (IllegalArgumentException ignored) {
       return false;
     }
     String scheme = uri.getScheme();
