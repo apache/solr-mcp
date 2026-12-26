@@ -239,7 +239,7 @@ public class SchemaService {
           request.uri(), jsonMapper.writeValueAsString(getSchema(collection)));
     } catch (SolrCalls.NotFoundException notFound) {
       throw resourceErrors.notFound(request.uri(), notFound.getMessage());
-    } catch (IllegalArgumentException | IllegalStateException _) {
+    } catch (IllegalArgumentException | IllegalStateException ignored) {
       // SolrCalls' translation of a failed request; SolrCalls has already logged the cause.
       throw ResourceErrors.internalError(SCHEMA_RESOURCE_ERROR);
     } catch (RuntimeException e) {
@@ -355,7 +355,7 @@ public class SchemaService {
           request.uri(), jsonMapper.writeValueAsString(listFields(collection)));
     } catch (SolrCalls.NotFoundException notFound) {
       throw resourceErrors.notFound(request.uri(), notFound.getMessage());
-    } catch (IllegalArgumentException | IllegalStateException _) {
+    } catch (IllegalArgumentException | IllegalStateException ignored) {
       // SolrCalls' translation of a failed request; SolrCalls has already logged the cause.
       throw ResourceErrors.internalError(FIELDS_RESOURCE_ERROR);
     } catch (RuntimeException e) {

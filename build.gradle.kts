@@ -84,6 +84,11 @@ java {
     withJavadocJar()
 }
 
+// The JAR runs on Java 21, the minimum of Solr 10. The build and the images stay on JDK 25.
+tasks.compileJava {
+    options.release = 21
+}
+
 // ASF release policy requires every distributed artifact to carry the project's
 // LICENSE and NOTICE files. This is handled by the `org.apache.solr.mcp.license-notice`
 // convention plugin (buildSrc/): the source-form jars (thin jar, -sources, -javadoc)

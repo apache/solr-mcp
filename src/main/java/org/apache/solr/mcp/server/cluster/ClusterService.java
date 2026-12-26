@@ -191,7 +191,7 @@ public class ClusterService {
     try {
       return McpResults.jsonResource(
           request.uri(), jsonMapper.writeValueAsString(getClusterStatus(null)));
-    } catch (IllegalArgumentException | IllegalStateException _) {
+    } catch (IllegalArgumentException | IllegalStateException ignored) {
       // SolrCalls' translation of a failed request; SolrCalls has already logged the cause.
       throw ResourceErrors.internalError(CLUSTER_STATUS_RESOURCE_ERROR);
     } catch (RuntimeException e) {
