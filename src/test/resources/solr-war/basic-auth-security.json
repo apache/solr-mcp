@@ -1,0 +1,38 @@
+{
+ "authentication": {
+  "class": "solr.BasicAuthPlugin",
+  "blockUnknown": true,
+  "credentials": {
+   "admin": "HxEfo+2+P55rw6RHvInc6F55gdGpeQTjdHel1c13hVc= YXh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg=",
+   "alice": "w2Jn54466f7tz+ZJm2rMu+foj5ce84oHbIqPx7exWAA= Ynh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHh4eHg="
+  }
+ },
+ "authorization": {
+  "class": "solr.RuleBasedAuthorizationPlugin",
+  "user-role": {
+   "admin": "admin",
+   "alice": "user"
+  },
+  "permissions": [
+   {
+    "name": "secret-read",
+    "collection": "secret",
+    "path": "/*",
+    "role": "admin"
+   },
+   {
+    "name": "pub",
+    "collection": "public",
+    "path": "/*",
+    "role": [
+     "admin",
+     "user"
+    ]
+   },
+   {
+    "name": "all",
+    "role": "admin"
+   }
+  ]
+ }
+}

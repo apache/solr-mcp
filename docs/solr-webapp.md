@@ -16,8 +16,9 @@ Solr's Jetty (one JVM, port 8983)
 The WAR serves MCP over HTTP only. For STDIO, use the [standalone server](../README.md#quick-start).
 
 > **Solr's login does not protect the MCP server.** Solr's authentication covers `/solr` and not
-> `/solr-mcp`. Every MCP caller reaches Solr with the one account you configure for the WAR. Read
-> [Security](#security) before you let others connect.
+> `/solr-mcp`. By default every MCP caller reaches Solr with the one account you configure for the WAR.
+> To use each caller's own login, see
+> [Pass the caller's BasicAuth to Solr](#pass-the-callers-basicauth-to-solr).
 
 ## Build the WAR
 
@@ -103,6 +104,7 @@ Set these as environment variables for Solr:
 |---|---|---|
 | `MCP_SOLR_URL` | Solr to connect to | `http://127.0.0.1:<Solr's port>/solr/` |
 | `MCP_SOLR_USERNAME`, `MCP_SOLR_PASSWORD` | Solr account for all MCP callers | none |
+| `MCP_SOLR_AUTH_MODE` | Pass the caller's BasicAuth to Solr: `basic` or `basic-optional`. See [below](#pass-the-callers-basicauth-to-solr) | none, the account above is used |
 | `HTTP_SECURITY_ENABLED` | OAuth2 and scope checks | `true` |
 | `OAUTH2_ISSUER_URI` | OAuth2 issuer | none |
 
@@ -120,6 +122,175 @@ listen on `127.0.0.1`.
   for example `http://localhost:8983/solr-mcp/mcp`.
 - If Solr requires a login, give the WAR an account with only the permissions MCP callers should have.
 - Only the MCP and health endpoints are exposed, and no telemetry is exported.
+
+## Pass the caller's BasicAuth to Solr
+
+With `MCP_SOLR_AUTH_MODE` set, the WAR calls Solr with the caller's BasicAuth credentials and has no account
+of its own. Solr then decides what each user may do, and there are no users, roles or OAuth2 to set up for MCP.
+
+| Mode | Caller sends no credentials |
+|---|---|
+| `basic` | Refused with `401` |
+| `basic-optional` | Solr is called without credentials. A Solr without a login answers, a Solr with one denies the call |
+
+```bash
+MCP_SOLR_AUTH_MODE=basic-optional bin/solr start --jettyconfig "--module=mcp"
+```
+
+Clients need a fixed header, for example Claude Code:
+
+```bash
+claude mcp add --transport http solr-war http://localhost:8983/solr-mcp/mcp \
+  --header "Authorization: Basic $(printf '%s' 'user:password' | base64)"
+```
+
+- The assistant gets all rights of the user it logs in as. Give it a Solr user with only the rights it needs.
+- The MCP scopes `solr:read`, `solr:write` and `solr:admin` do not limit anything in this mode.
+- Bearer tokens are refused: MCP forbids passing them on.
+- The WAR does not check the password. If it is wrong, Solr denies the call and the tool returns an error.
+- The WAR does not start if `MCP_SOLR_USERNAME` or `HTTP_SECURITY_ENABLED=false` is set too, or if the mode
+  is unknown.
+- Use TLS, because the header contains the password.
+
+### Try it yourself
+
+This walkthrough runs Solr 10.1 with two users and shows that each one gets only their own Solr rights over MCP.
+
+You need Docker, `curl`, JDK 25, and a free port 8983. Run everything from the root of the
+repository, in the same terminal, because step 3 defines a shell function. The users and passwords are for this
+trial only.
+
+| User | Password | Rights in Solr |
+|---|---|---|
+| `admin` | `adminpw` | Everything |
+| `alice` | `alicepw` | Only the collection `public` |
+
+**1. Build the WAR**
+
+```bash
+./gradlew solrWar
+```
+
+**2. Start Solr with the WAR**
+
+`basic-optional` lets Solr decide about calls without credentials.
+
+```bash
+docker run -d --rm --name solr-mcp-basic -p 127.0.0.1:8983:8983 -e MCP_SOLR_AUTH_MODE=basic-optional \
+  -v "$PWD/build/libs/solr-mcp-1.0.0-SNAPSHOT.war:/opt/solr/server/solr-mcp/solr-mcp.war:ro" \
+  -v "$PWD/src/war/jetty/modules/mcp.mod:/opt/solr/server/modules/mcp.mod:ro" \
+  -v "$PWD/src/war/jetty/etc/jetty-mcp.xml:/opt/solr/server/etc/jetty-mcp.xml:ro" \
+  solr:10.1.0 solr-foreground --jettyconfig "--module=mcp"
+
+until curl -sf http://localhost:8983/solr-mcp/actuator/health; do sleep 2; done
+```
+
+It is ready when it prints a line with `"status":"UP"`.
+
+**3. Create two collections and a helper**
+
+```bash
+curl -s "http://localhost:8983/solr/admin/collections?action=CREATE&name=public&numShards=1"
+curl -s "http://localhost:8983/solr/admin/collections?action=CREATE&name=secret&numShards=1"
+
+# mcp TOOL ARGUMENTS [curl options]: calls a tool of the MCP server
+mcp() {
+  tool=$1 arguments=$2
+  shift 2
+  curl -s -w '\nHTTP %{http_code}\n' "$@" http://localhost:8983/solr-mcp/mcp \
+    -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' \
+    -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"'"$tool"'","arguments":'"$arguments"'}}'
+}
+```
+
+**4. Call MCP while Solr has no login**
+
+```bash
+mcp search '{"collection":"secret","query":"*:*"}'
+```
+
+The answer has `"isError":false`: MCP is as open as `/solr` is.
+
+**5. Turn on Solr's login**
+
+```bash
+docker cp src/test/resources/solr-war/basic-auth-security.json solr-mcp-basic:/tmp/security.json
+docker exec solr-mcp-basic solr zk cp file:/tmp/security.json zk:/security.json -z localhost:9983
+
+until [ "$(curl -s -o /dev/null -w '%{http_code}' 'http://localhost:8983/solr/public/select?q=*:*')" = 401 ]; do sleep 1; done
+```
+
+Only Solr changed. The WAR was not restarted or told about the users.
+
+**6. Call MCP as each user**
+
+```bash
+mcp search '{"collection":"public","query":"*:*"}' -u alice:alicepw
+mcp search '{"collection":"secret","query":"*:*"}' -u alice:alicepw
+mcp create-collection '{"name":"alices"}' -u alice:alicepw
+mcp search '{"collection":"secret","query":"*:*"}' -u admin:adminpw
+mcp create-collection '{"name":"admins"}' -u admin:adminpw
+mcp search '{"collection":"public","query":"*:*"}' -u alice:wrong
+mcp search '{"collection":"public","query":"*:*"}'
+mcp search '{"collection":"public","query":"*:*"}' -H 'Authorization: Bearer token'
+```
+
+| Call | Expected |
+|---|---|
+| `alice` searches `public` | `HTTP 200`, `"isError":false` |
+| `alice` searches `secret` | `HTTP 200`, `"isError":true`, `Solr denied access` |
+| `alice` creates a collection | `HTTP 200`, `"isError":true`, `Solr denied access` |
+| `admin` searches `secret` | `HTTP 200`, `"isError":false` |
+| `admin` creates a collection | `HTTP 200`, `"isError":false` |
+| Wrong password | `HTTP 200`, `"isError":true`, `Solr denied access` |
+| No credentials | `HTTP 200`, `"isError":true`, `Solr denied access` |
+| Bearer token | `HTTP 401`, no body |
+
+A refusal by Solr is `HTTP 200` because the MCP call itself worked and the tool reports the error.
+
+**7. Connect an assistant as `alice`** (optional, here Claude Code)
+
+```bash
+claude mcp add --transport http solr-war http://localhost:8983/solr-mcp/mcp \
+  --header "Authorization: Basic $(printf '%s' 'alice:alicepw' | base64)"
+```
+
+Ask it to search `public` and then `secret`. The second search is denied. `claude mcp remove solr-war` removes the
+server again.
+
+**8. Require credentials**
+
+Restart with `basic` instead of `basic-optional`. A call without credentials now stops at the WAR:
+
+```bash
+docker stop solr-mcp-basic
+
+docker run -d --rm --name solr-mcp-basic -p 127.0.0.1:8983:8983 -e MCP_SOLR_AUTH_MODE=basic \
+  -v "$PWD/build/libs/solr-mcp-1.0.0-SNAPSHOT.war:/opt/solr/server/solr-mcp/solr-mcp.war:ro" \
+  -v "$PWD/src/war/jetty/modules/mcp.mod:/opt/solr/server/modules/mcp.mod:ro" \
+  -v "$PWD/src/war/jetty/etc/jetty-mcp.xml:/opt/solr/server/etc/jetty-mcp.xml:ro" \
+  solr:10.1.0 solr-foreground --jettyconfig "--module=mcp"
+
+until curl -sf http://localhost:8983/solr-mcp/actuator/health; do sleep 2; done
+
+mcp list-collections '{}' -i
+```
+
+The answer is `HTTP/1.1 401 Unauthorized` with `WWW-Authenticate: Basic realm="solr"`.
+
+**9. Clean up**
+
+```bash
+docker stop solr-mcp-basic
+```
+
+This also deletes the container and its collections.
+
+The same checks run as a test, together with 200 parallel calls by both users:
+
+```bash
+./gradlew dockerIntegrationTest --tests '*SolrWarBasicAuthIntegrationTest'
+```
 
 ## Troubleshooting
 
@@ -176,7 +347,8 @@ operator configures OAuth2 or turns security off. The next section compares the 
 
 This is an open design question. The options were tried on Solr 10.1 with one node, the collections
 `public` and `secret`, and users with different rights to them. Only option 3 with a Solr login was not
-run; its result follows from the shared account. The WAR on this branch has options 1 to 3. Options 4 to 6 come from a separate prototype.
+run; its result follows from the shared account. The WAR on this
+branch has options 1 to 5. Option 6 comes from a separate prototype.
 
 | Option | Solr without a login | Solr with a login |
 |---|---|---|

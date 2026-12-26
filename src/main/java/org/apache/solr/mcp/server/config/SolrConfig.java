@@ -21,10 +21,13 @@ import java.util.concurrent.TimeUnit;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.impl.HttpJdkSolrClient;
 import org.apache.solr.client.solrj.request.XMLRequestWriter;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.ImportRuntimeHints;
+import org.springframework.util.Assert;
 import org.springframework.util.StringUtils;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -143,14 +146,33 @@ public class SolrConfig {
    * @param properties the injected Solr configuration properties containing connection URL
    * @param jsonResponseParser the parser that converts Solr's JSON responses into the NamedList
    *     tree SolrJ expects
+   * @param caller adds the caller's credentials, if Solr is called as the caller
+   * @param authMode the requested way to call Solr as the caller, or empty for the configured
+   *     account
    * @return configured SolrClient instance ready for use in application services
    * @see HttpJdkSolrClient.Builder
    * @see SolrConfigurationProperties#url()
    */
   @Bean
   SolrClient solrClient(
-      SolrConfigurationProperties properties, JsonResponseParser jsonResponseParser) {
-    return buildSolrClient(properties, jsonResponseParser);
+      SolrConfigurationProperties properties,
+      JsonResponseParser jsonResponseParser,
+      ObjectProvider<CallerAuthorization> caller,
+      @Value("${mcp.solr.auth-mode:}") String authMode) {
+    SolrClient client = buildSolrClient(properties, jsonResponseParser);
+    CallerAuthorization authorization = caller.getIfAvailable();
+    if (authorization == null) {
+      // Never fall back to the shared account, for example in a native image, where the beans for
+      // the mode are chosen at build time.
+      Assert.state(
+          !StringUtils.hasText(authMode),
+          () -> "mcp.solr.auth-mode=" + authMode + " is not supported here");
+      return client;
+    }
+    if (StringUtils.hasText(properties.username())) {
+      throw new IllegalStateException("Solr is called as the caller, so set no Solr account");
+    }
+    return new CallerSolrClient(client, authorization);
   }
 
   /**

@@ -531,7 +531,7 @@ tasks.register<Test>("dockerIntegrationTest") {
     systemProperty("junit.jupiter.execution.timeout.default", "5m")
 
     if (nativeBuild) {
-        exclude("**/SolrWarIntegrationTest*")
+        exclude("**/SolrWar*")
     } else {
         val warFile = tasks.named<War>("solrWar").flatMap { it.archiveFile }
         inputs.file(warFile)
