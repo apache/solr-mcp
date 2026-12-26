@@ -84,6 +84,11 @@ java {
     withJavadocJar()
 }
 
+// The JAR runs on Java 21, the minimum of Solr 10. The build and the images stay on JDK 25.
+tasks.compileJava {
+    options.release = 21
+}
+
 // ASF release policy requires every distributed artifact to carry the project's
 // LICENSE and NOTICE files. This is handled by the `org.apache.solr.mcp.license-notice`
 // convention plugin (buildSrc/): the source-form jars (thin jar, -sources, -javadoc)
@@ -526,6 +531,19 @@ tasks.register<Test>("dockerIntegrationTest") {
     systemProperty("junit.jupiter.execution.timeout.default", "5m")
 
     if (nativeBuild) {
+        exclude("**/SolrWarIntegrationTest*")
+    } else {
+        val warFile = tasks.named<War>("solrWar").flatMap { it.archiveFile }
+        val jarDir = tasks.named<Sync>("solrJettyJars").map { it.destinationDir }
+        inputs.file(warFile)
+        inputs.dir(jarDir)
+        doFirst {
+            systemProperty("solr.mcp.war", warFile.get().asFile.absolutePath)
+            systemProperty("solr.mcp.jetty.jars", jarDir.get().absolutePath)
+        }
+    }
+
+    if (nativeBuild) {
         // Native images are tagged solr-mcp:<v>-native-<profile>; tests append
         // this suffix to BuildInfoReader.getDockerImageName().
         systemProperty("solr.mcp.docker.image.tag.suffix", "-native-$nativeProfile")
@@ -700,4 +718,58 @@ if (nativeBuild) {
     tasks.named<JavaExec>("processAot") {
         args("--spring.profiles.active=$nativeProfile")
     }
+}
+
+// WAR for Solr's own Jetty (prototype, #346)
+// ==========================================
+// The `war` plugin is not applied on purpose: Jib and bootBuildImage detect it and would package
+// the WAR instead of the JAR. A plain War task has no such effect.
+
+// Solr's Jetty cannot find ServletInitializer without these jars. They go into Solr's server/lib,
+// not into the WAR, and the Jetty ones must match Solr's Jetty version. The comments say what
+// happened on Solr 10.1 when only that jar was missing.
+val solrJettyJars = configurations.create("solrJettyJars") { isTransitive = false }
+
+dependencies {
+    val solrJettyVersion = "12.0.34" // Solr 10.0 and 10.1
+
+    // Scans the WAR and calls Spring. Missing: Spring never starts, with no error (404).
+    solrJettyJars("org.eclipse.jetty.ee10:jetty-ee10-annotations:$solrJettyVersion")
+    // Reads the class files. Missing: NoClassDefFoundError ClassVisitor (503).
+    solrJettyJars("org.ow2.asm:asm:9.10.1")
+    // The scanner also handles @Resource. Missing: NoClassDefFoundError Resource (503).
+    solrJettyJars("jakarta.annotation:jakarta.annotation-api:3.0.0")
+    // The scanner refers to PlusConfiguration. Missing: the scanner cannot load (404).
+    solrJettyJars("org.eclipse.jetty.ee10:jetty-ee10-plus:$solrJettyVersion")
+    // Used by jetty-ee10-plus. Missing: NoClassDefFoundError Transaction (503, also for /solr).
+    solrJettyJars("org.eclipse.jetty:jetty-plus:$solrJettyVersion")
+    // Used by jetty-plus. Missing: NoClassDefFoundError ContextFactory (503, also for /solr).
+    solrJettyJars("org.eclipse.jetty:jetty-jndi:$solrJettyVersion")
+
+    // The first prototype also added asm-commons and asm-tree. It works without them.
+}
+
+tasks.register<Sync>("solrJettyJars") {
+    description = "Collects the jars Solr's Jetty needs to scan the WAR."
+    group = LifecycleBasePlugin.BUILD_GROUP
+    from(solrJettyJars)
+    into(layout.buildDirectory.dir("solr-jetty-jars"))
+}
+
+val solrWar =
+    tasks.register<War>("solrWar") {
+        description = "Assembles the WAR that runs inside Solr's Jetty."
+        group = LifecycleBasePlugin.BUILD_GROUP
+        classpath(
+            sourceSets.main.get().output,
+            // Solr's Jetty is the server, so leave out the embedded one.
+            configurations.productionRuntimeClasspath.get().filter { "tomcat" !in it.name },
+        )
+        metaInf {
+            from("src/war/jetty") { into("jetty") }
+        }
+    }
+
+tasks.assemble {
+    dependsOn(solrWar)
 }

@@ -27,7 +27,7 @@ This Spring AI [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) 
 
 ## Quick start
 
-**Prerequisites:** Java 25+, [Docker](https://docs.docker.com/get-docker/) and Docker Compose, Git.
+**Prerequisites:** Java 25+ to build (the built JAR runs on Java 21+), [Docker](https://docs.docker.com/get-docker/) and Docker Compose, Git.
 
 **Compatibility:** works with Apache Solr **9.4–10** (the test suite runs against 9.9 by default — see [Solr version compatibility](dev-docs/DEVELOPMENT.md#solr-version-compatibility)).
 
@@ -261,6 +261,7 @@ To protect your Apache Solr cluster, apply least-privilege principles across thr
 - [Tutorial: your first collection](docs/tutorial.md) — index a dataset twice, schemaless then with a designed schema, and see why field types matter
 - [Observability](docs/observability.md) — OpenTelemetry traces, metrics, logs
 - [MCP 2026-07-28 protocol (`MCP_PROTOCOL=modern`)](docs/modern-protocol.md) — opting in to the newest spec revision, and what it changes for clients
+- [Running inside Solr (WAR, prototype)](docs/solr-webapp.md) — serving MCP from Solr's own Jetty instead of a second service
 - Security: [Deployment model (single-tenant)](docs/security/deployment-model.md) · [STDIO model](docs/security/stdio.md) · [HTTP model](docs/security/http.md) · OAuth2 setup: [Auth0](docs/security/auth0.md) · [Keycloak](docs/security/keycloak.md)
 
 **Developing it**
