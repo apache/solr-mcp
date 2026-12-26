@@ -1,0 +1,45 @@
+{{- /*
+Licensed to the Apache Software Foundation (ASF) under one or more
+contributor license agreements.  See the NOTICE file distributed with
+this work for additional information regarding copyright ownership.
+The ASF licenses this file to You under the Apache License, Version 2.0
+(the "License"); you may not use this file except in compliance with
+the License.  You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+*/ -}}
+Solr MCP is installed.
+
+MCP endpoint inside the cluster:
+  http://{{ include "solr-mcp.fullname" . }}.{{ .Release.Namespace }}:8080/mcp
+{{- if and .Values.ingress.enabled .Values.ingress.host }}
+
+Through the Ingress:
+  {{ ternary "https" "http" (not (empty .Values.ingress.tls)) }}://{{ .Values.ingress.host }}/mcp
+{{- end }}
+
+To reach it from your machine:
+  kubectl port-forward svc/{{ include "solr-mcp.fullname" . }} 8080:8080 -n {{ .Release.Namespace }}
+{{- if .Values.auth.enabled }}
+
+solr-mcp signs in to Solr as "{{ .Values.auth.username }}". To read that password:
+  kubectl get secret {{ include "solr-mcp.authSecretName" . }} -n {{ .Release.Namespace }} -o jsonpath='{.data.{{ include "solr-mcp.authPasswordKey" . | replace "." "\\." }}}' | base64 -d
+{{- if ne (include "solr-mcp.solrNamespace" .) .Release.Namespace }}
+
+NOTE: a pod can only read a Secret in its own namespace. Make sure
+{{ include "solr-mcp.authSecretName" . }} exists in {{ .Release.Namespace }}.
+{{- end }}
+{{- end }}
+{{- if not .Values.mcp.security.enabled }}
+
+WARNING: mcp.security.enabled=false. The MCP endpoint is unauthenticated.
+{{- else if not .Values.mcp.security.issuerUri }}
+
+WARNING: mcp.security.issuerUri is empty. Every tool call returns "Access Denied".
+{{- end }}

@@ -214,45 +214,7 @@ The server reads configuration from environment variables. The essentials:
 
 Running in **HTTP mode** — OAuth2, CORS, and the `HTTP_SECURITY_ENABLED` toggle (secured by default) — is covered in the [security docs](docs/security/). Tracing, metrics and log-export env vars (`OTEL_SAMPLING_PROBABILITY`, `OTEL_TRACES_URL`, `OTEL_METRICS_URL`, `OTEL_LOGS_URL`) are covered in [Observability](docs/observability.md).
 
-## Least-Privilege Best Practices
-
-To protect your Apache Solr cluster, apply least-privilege principles across three distinct defense-in-depth layers:
-
-1. **Backend Solr permissions (Solr Layer):** Scope the credentials configured in `SOLR_USERNAME`/`SOLR_PASSWORD` using Solr's [Rule-Based Authorization Plugin](https://solr.apache.org/guide/solr/latest/deployment-guide/rule-based-authorization-plugin.html). Restrict the user to only the collections and operations required.
-2. **Identity Provider scopes (Server Layer):** In HTTP mode, grant only the necessary functional scopes in the OAuth2 access token, and grant `solr:write` and `solr:admin` per user, not just per client. An IdP that hands an optional scope to anyone who requests it lets any user mint an admin token ([Keycloak setup](docs/security/keycloak.md#option-a-keycloak-client-scopes-recommended)):
-   - `solr:read` — Read-only querying, schema inspection, and metadata
-   - `solr:write` — Indexing documents (JSON, CSV, XML, Markdown)
-   - `solr:admin` — Administrative actions (creating collections/aliases, deleting aliases, adding fields and field types)
-3. **Client tool permissions (Client Layer):** In MCP clients such as Claude Code, explicitly restrict or allow specific tools in `.claude/settings.json`:
-
-```json
-{
-  "permissions": {
-    "allow": [
-      "mcp__solr-mcp__search",
-      "mcp__solr-mcp__list-collections",
-      "mcp__solr-mcp__get-collection-stats",
-      "mcp__solr-mcp__check-health",
-      "mcp__solr-mcp__get-schema",
-      "mcp__solr-mcp__list-fields",
-      "mcp__solr-mcp__list-aliases",
-      "mcp__solr-mcp__get-cluster-status",
-      "mcp__solr-mcp__list-configsets"
-    ],
-    "deny": [
-      "mcp__solr-mcp__create-collection",
-      "mcp__solr-mcp__create-alias",
-      "mcp__solr-mcp__delete-alias",
-      "mcp__solr-mcp__add-fields",
-      "mcp__solr-mcp__add-field-types",
-      "mcp__solr-mcp__index-json-documents",
-      "mcp__solr-mcp__index-csv-documents",
-      "mcp__solr-mcp__index-xml-documents",
-      "mcp__solr-mcp__index-markdown-documents"
-    ]
-  }
-}
-```
+To run the server on **Kubernetes** next to a Solr Operator `SolrCloud`, use the Helm chart described in [Kubernetes](docs/kubernetes.md).
 
 ## Documentation
 
@@ -260,6 +222,7 @@ To protect your Apache Solr cluster, apply least-privilege principles across thr
 - [Quick start](#quick-start) · [Client setup](docs/clients/) — Claude Desktop, Claude Code, Codex, ChatGPT, VS Code, Cursor, JetBrains, Zed, MCP Inspector
 - [Tutorial: your first collection](docs/tutorial.md) — index a dataset twice, schemaless then with a designed schema, and see why field types matter
 - [Observability](docs/observability.md) — OpenTelemetry traces, metrics, logs
+- [Kubernetes](docs/kubernetes.md) — Helm chart for running next to a Solr Operator `SolrCloud`
 - [MCP 2026-07-28 protocol (`MCP_PROTOCOL=modern`)](docs/modern-protocol.md) — opting in to the newest spec revision, and what it changes for clients
 - Security: [Deployment model (single-tenant)](docs/security/deployment-model.md) · [STDIO model](docs/security/stdio.md) · [HTTP model](docs/security/http.md) · OAuth2 setup: [Auth0](docs/security/auth0.md) · [Keycloak](docs/security/keycloak.md)
 
