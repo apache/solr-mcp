@@ -18,7 +18,7 @@
 # ============================================================================
 #
 # Validates pull requests against main with:
-#   1. build        - Compile + format check (fast feedback)
+#   1. build        - Compile + format check + license-header audit (fast feedback)
 #   2. unit-tests   - Pure unit tests (no Docker/Testcontainers)
 #   3. integration-tests - Testcontainers-based integration tests
 #   4. solr-compatibility - Multi-version Solr matrix
@@ -66,8 +66,8 @@ jobs:
             -   name: Set up Java
                 uses: ./.github/actions/setup-java
 
-            -   name: Compile and check formatting
-                run: ./gradlew classes testClasses spotlessCheck
+            -   name: Compile, check formatting and audit license headers
+                run: ./gradlew classes testClasses spotlessCheck rat
 
     # ========================================================================
     # Job 2: Unit Tests
@@ -294,3 +294,18 @@ jobs:
                     reject 'ignores mcp.security.enabled=false' \
                         --set solrCloud.name=films --set image.tag=1.0.0-native-http \
                         --set mcp.security.enabled=false
+            -   name: Set up Java
+                uses: ./.github/actions/setup-java
+
+            # Without -Pnative, dockerIntegrationTest depends on jibDockerBuild and runs
+            # the stdio smoke, MCP-over-stdio and HTTP tests against the Jib image.
+            -   name: Build the Jib image and run Docker integration tests
+                run: ./gradlew dockerIntegrationTest
+
+            -   name: Upload test results
+                if: always()
+                uses: actions/upload-artifact@v4
+                with:
+                    name: docker-image-test-results
+                    path: build/test-results/dockerIntegrationTest/
+                    retention-days: 7

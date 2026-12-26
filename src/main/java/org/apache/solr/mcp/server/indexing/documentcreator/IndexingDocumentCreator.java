@@ -27,8 +27,8 @@ import org.springframework.stereotype.Service;
  *
  * <p>This service handles the conversion of JSON and Markdown documents into Solr-compatible format
  * using a schema-less approach where Solr automatically detects field types, eliminating the need
- * for predefined schema configuration. CSV and XML have no creator: those payloads are forwarded to
- * Solr's own update handlers.
+ * for predefined schema configuration. CSV and XML have no creator: those payloads are streamed
+ * unchanged to Solr's own update handlers (the content-stream path).
  *
  * <p><strong>Core Features:</strong>
  *

@@ -122,11 +122,9 @@ tasks.withType<Jar>().matching { it.name != "bootJar" }.configureEach {
 }
 
 // The binary artifact (the Spring Boot fat `bootJar`) instead gets the *generated* files.
-// `dependsOn(...)` makes the generators run first; `from(task.flatMap { it.outputFile })`
-// bundles each task's output into `META-INF/` (the lazy flatMap also wires the task
-// dependency automatically).
+// `from(task.flatMap { it.outputFile })` bundles each task's output into `META-INF/`, and
+// the lazy flatMap also makes the generators run first, so no `dependsOn` is needed.
 tasks.named<Jar>("bootJar") {
-    dependsOn(generateBinaryLicense, generateBinaryNotice)
     metaInf {
         from(generateBinaryLicense.flatMap { it.outputFile })
         from(generateBinaryNotice.flatMap { it.outputFile })
@@ -135,4 +133,4 @@ tasks.named<Jar>("bootJar") {
 
 // Run the LICENSE task — and therefore its completeness gate — as part of `check`, so a
 // plain `./gradlew build` fails if a bundled dependency is missing from the SBOM.
-tasks.named("check") { dependsOn(generateBinaryLicense) }
+tasks.named(LifecycleBasePlugin.CHECK_TASK_NAME) { dependsOn(generateBinaryLicense) }

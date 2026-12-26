@@ -29,7 +29,7 @@ Solr's response formats are implementation details that change between versions.
   - `facets` becomes `List<FacetField(field, values: List<FacetValue(value, count)>)>`, which keeps Solr's count order.
 - **BREAKING indexing tools:** all four return `IndexingResult` instead of a prose `String`.
 - **BREAKING schema tools:**
-  - `CollectionSchema` and `FieldListing` lose their `other` catch-alls and stop exposing SolrJ's `FieldFlag` enum.
+  - `CollectionSchema` and `FieldListing` lose their `other` catch-alls; both are mapped from SolrJ's parsed schema and Luke responses, and `list-fields` keeps SolrJ's `FieldFlag` enum, written by constant name.
   - `FieldListing.fields` becomes a list.
   - `add-fields` takes `List<FieldDefinition>` instead of `List<Map<String, Object>>`.
   - `add-field-types` takes `List<FieldTypeDefinition>`.

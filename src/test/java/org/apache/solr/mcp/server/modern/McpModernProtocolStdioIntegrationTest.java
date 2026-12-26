@@ -34,6 +34,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import org.apache.solr.mcp.server.BuildInfoReader;
+import org.apache.solr.mcp.server.CurrentJvm;
 import org.apache.solr.mcp.server.SolrContainer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -75,7 +76,10 @@ class McpModernProtocolStdioIntegrationTest {
   void start() throws Exception {
     String solrUrl = "http://" + SOLR.getHost() + ":" + SOLR.getMappedPort(8983) + "/solr/";
     ProcessBuilder builder =
-        new ProcessBuilder("java", "-jar", "build/libs/" + BuildInfoReader.getJarFileName())
+        new ProcessBuilder(
+                CurrentJvm.javaExecutable(),
+                "-jar",
+                "build/libs/" + BuildInfoReader.getJarFileName())
             .redirectError(ProcessBuilder.Redirect.DISCARD);
     builder.environment().put("SOLR_URL", solrUrl);
     builder.environment().put("MCP_PROTOCOL", "modern");
@@ -128,13 +132,15 @@ class McpModernProtocolStdioIntegrationTest {
             Map.of("name", "list-collections", "arguments", Map.of())); // no Mcp-Name over STDIO
     assertEquals(
         Boolean.FALSE, collections.get("isError"), () -> "list-collections failed: " + collections);
-    assertTrue(firstText(collections).startsWith("["), "list-collections returns a JSON array");
+    assertTrue(
+        firstText(collections).startsWith("["),
+        "list-collections returns a JSON array of collections");
 
     Map<String, Object> discover = send("server/discover", Map.of());
     assertEquals(List.of(PROTOCOL_VERSION), discover.get("supportedVersions"));
 
     List<Map<String, Object>> tools =
         (List<Map<String, Object>>) send("tools/list", Map.of()).get("tools");
-    assertTrue(tools.stream().anyMatch(t -> "search".equals(t.get("name"))));
+    assertTrue(tools.stream().anyMatch(tool -> "search".equals(tool.get("name"))));
   }
 }
