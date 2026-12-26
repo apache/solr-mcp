@@ -17,7 +17,7 @@ STDIO mode communicates via stdin/stdout. This is the simplest setup for local u
 
 ### JAR ###
 
-Requires Java 25+ and a [built JAR](../../README.md#quick-start) (`./gradlew build`).
+Requires Java 21+ and a [built JAR](../../README.md#quick-start) (`./gradlew build`, which needs Java 25+).
 
 ```json
 {
