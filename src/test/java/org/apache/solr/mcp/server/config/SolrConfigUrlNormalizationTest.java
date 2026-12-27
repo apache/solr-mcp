@@ -23,6 +23,7 @@ import org.apache.solr.client.solrj.impl.HttpJdkSolrClient;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.test.autoconfigure.json.JsonTest;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -45,7 +46,11 @@ class SolrConfigUrlNormalizationTest {
     SolrConfig solrConfig = new SolrConfig();
 
     try (SolrClient client =
-        solrConfig.solrClient(testProperties, new JsonResponseParser(jsonMapper))) {
+        solrConfig.solrClient(
+            testProperties,
+            new JsonResponseParser(jsonMapper),
+            new StaticListableBeanFactory().getBeanProvider(CallerAuthorization.class),
+            "")) {
       assertNotNull(client);
 
       var httpClient = assertInstanceOf(HttpJdkSolrClient.class, client);
