@@ -1,0 +1,46 @@
+{
+  "authentication": {
+    "class": "solr.JWTAuthPlugin",
+    "blockUnknown": true,
+    "principalClaim": "preferred_username",
+    "rolesClaim": "solr_roles",
+    "algAllowlist": [
+      "RS256"
+    ],
+    "issuers": [
+      {
+        "name": "keycloak",
+        "iss": "http://keycloak:8080/realms/solr",
+        "jwksUrl": "http://keycloak:8080/realms/solr/protocol/openid-connect/certs",
+        "aud": "solr"
+      }
+    ]
+  },
+  "authorization": {
+    "class": "solr.ExternalRoleRuleBasedAuthorizationPlugin",
+    "permissions": [
+      {
+        "name": "pub",
+        "collection": "public",
+        "path": "/*",
+        "role": [
+          "public-reader",
+          "admin"
+        ]
+      },
+      {
+        "name": "sec",
+        "collection": "secret",
+        "path": "/*",
+        "role": [
+          "secret-reader",
+          "admin"
+        ]
+      },
+      {
+        "name": "all",
+        "role": "admin"
+      }
+    ]
+  }
+}

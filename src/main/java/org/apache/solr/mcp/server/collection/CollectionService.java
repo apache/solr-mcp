@@ -298,7 +298,7 @@ public class CollectionService {
     try {
       return McpResults.jsonResource(
           request.uri(), jsonMapper.writeValueAsString(listCollections()));
-    } catch (IllegalArgumentException | IllegalStateException _) {
+    } catch (IllegalArgumentException | IllegalStateException ignored) {
       // SolrCalls' translation of a failed listing; SolrCalls has already logged the cause.
       throw ResourceErrors.internalError(COLLECTIONS_RESOURCE_ERROR);
     } catch (RuntimeException e) {
@@ -339,7 +339,7 @@ public class CollectionService {
               .sorted()
               .toList();
       return McpResults.completion(matches, MAX_COMPLETION_RESULTS);
-    } catch (IllegalArgumentException | IllegalStateException _) {
+    } catch (IllegalArgumentException | IllegalStateException ignored) {
       // SolrCalls' translations of a failed listing, logged at DEBUG: a completion runs on every
       // keystroke, so it offers nothing rather than an error.
       return McpResults.completion(List.of(), MAX_COMPLETION_RESULTS);

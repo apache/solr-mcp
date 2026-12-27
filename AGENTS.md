@@ -7,7 +7,8 @@ This file provides guidance to AI coding assistants when working with code in th
 Solr MCP Server is a Spring AI Model Context Protocol (MCP) server that enables AI assistants to interact with Apache Solr. It provides tools for searching, indexing, and managing Solr collections through the MCP protocol.
 
 - **Status:** Apache incubating project (v1.0.0-SNAPSHOT)
-- **Java:** 25+ (centralized in build.gradle.kts)
+- **Java:** builds with 25, runs on 21+ (`options.release` in build.gradle.kts), so main code
+  cannot use language features or APIs newer than 21, such as unnamed variables (`_`)
 - **Framework:** Spring Boot 4.2.0, Spring AI 2.1.0
 - **License:** Apache 2.0
 

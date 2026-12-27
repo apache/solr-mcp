@@ -30,7 +30,7 @@ Servers are added from the **Servers** page with **Add Servers → + Add manuall
 6. **Environment**: `SOLR_URL=http://localhost:8983/solr/`
 7. Click **Add**, then switch the server's toggle on
 
-The Inspector runs `java` from the `PATH` of the shell you started it in, and the server needs Java 25. If that `java` is older, the card shows **Failed** and the console on the right shows an `UnsupportedClassVersionError`; put the full path to a Java 25 `java` in **Command**.
+The Inspector runs `java` from the `PATH` of the shell you started it in, and the server needs Java 21 or later. If that `java` is older, the card shows **Failed** and the console on the right shows an `UnsupportedClassVersionError`; put the full path to a newer `java` in **Command**.
 
 Once connected, the protocol log on the right shows the `initialize`, `tools/list`, `prompts/list` and `resources/list` exchange:
 
