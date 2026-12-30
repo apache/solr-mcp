@@ -36,6 +36,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.apache.solr.client.solrj.RemoteSolrException;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrRequest;
 import org.apache.solr.client.solrj.SolrServerException;
@@ -55,6 +56,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.DisabledInNativeImage;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
@@ -550,6 +552,27 @@ class SchemaServiceTest {
         assertThrows(IllegalStateException.class, () -> schemaService.addFields("col", fields));
     assertTrue(
         exception.getMessage().startsWith(SchemaService.ADD_FIELDS_FAILED), exception::getMessage);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"meta, true", "metadata, false"})
+  void addFields_hintsAtTheSolrVersionOnlyWhenSolrRefusesMeta(String property, boolean hinted)
+      throws Exception {
+    String reason = "Invalid field property: " + property;
+    when(solrClient.request(any(SolrRequest.class), eq("col")))
+        .thenThrow(
+            new RemoteSolrException(
+                "http://localhost:8983/solr", 400, Map.of("msg", reason, "code", 400)));
+
+    List<CollectionSchema.Field> fields = fields(Map.of("name", "x", "type", "string"));
+    IllegalArgumentException exception =
+        assertThrows(IllegalArgumentException.class, () -> schemaService.addFields("col", fields));
+
+    assertTrue(exception.getMessage().contains(reason), exception::getMessage);
+    assertEquals(
+        hinted,
+        exception.getMessage().endsWith(SchemaService.META_REFUSED_HINT),
+        exception::getMessage);
   }
 
   @Test

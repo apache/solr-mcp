@@ -280,6 +280,7 @@ class SchemaServiceIntegrationTest {
         assertThrows(
             IllegalArgumentException.class, () -> schemaService.addFields(TEST_COLLECTION, batch));
     assertTrue(refused.getMessage().contains("Invalid field property: meta"), refused::getMessage);
+    assertTrue(refused.getMessage().endsWith(SchemaService.META_REFUSED_HINT), refused::getMessage);
 
     schemaService.addFieldTypes(
         TEST_COLLECTION,

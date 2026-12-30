@@ -25,6 +25,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.request.LukeRequest;
 import org.apache.solr.client.solrj.request.schema.AnalyzerDefinition;
@@ -196,6 +197,18 @@ public class SchemaService {
 
   /** Leads the error text of a failed {@code add-field-types}. */
   static final String ADD_FIELD_TYPES_FAILED = "Adding field types failed";
+
+  /**
+   * How Solr before 10.2 refuses a field that has {@code meta}. The word boundary keeps out {@code
+   * metadata}, which is no field property in any version.
+   */
+  private static final Pattern META_REFUSED = Pattern.compile("Invalid field property: meta\\b");
+
+  /** Follows Solr's reason when it refused {@code meta}. */
+  static final String META_REFUSED_HINT =
+      """
+
+      Hint: meta needs Solr 10.2 or later. Nothing was added; send the batch again without meta.""";
 
   /** SolrJ client for communicating with Solr server */
   private final SolrClient solrClient;
@@ -569,6 +582,7 @@ public class SchemaService {
     SolrCalls.call(
         operation,
         SolrCalls.collectionNotFound(collection),
+        (statusCode, reason) -> META_REFUSED.matcher(reason).find() ? META_REFUSED_HINT : "",
         () -> new SchemaRequest.MultiUpdate(updates).process(solrClient, collection));
     return new SchemaUpdateResult(collection, names);
   }
