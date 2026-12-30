@@ -28,6 +28,25 @@ A field or dynamic-field object SHALL have `name`, `type` and, only for the prop
 - **WHEN** the schema declares a field attribute that is not one of the listed properties
 - **THEN** the field object does not contain it
 
+### Requirement: Schema, field and field-type metadata is passed on whole
+`get-schema` SHALL ask Solr for metadata with `includeMetadata=true`. The schema, field, dynamic-field and field-type objects SHALL have `meta`, a JSON object with the key-value metadata Solr reports for them (SOLR-18674, Solr 10.2+), keeping Solr's keys, key order and value types, nested ones included. `meta` SHALL be absent when the schema declares none. `add-fields` and `add-field-types` SHALL send `meta` unchanged.
+
+#### Scenario: A described field
+- **WHEN** the `id` field declares metadata `dc:description` = `"unique document identifier"` and `ext:system` = `false`
+- **THEN** its object has `meta` `{"dc:description":"unique document identifier","ext:system":false}`
+
+#### Scenario: A described schema
+- **WHEN** the schema declares `<schema><meta>` with `dc:title` = `"Movies"`
+- **THEN** the schema object has `meta` `{"dc:title":"Movies"}`
+
+#### Scenario: No metadata
+- **WHEN** a field declares no metadata or an empty one, or Solr is older than 10.2
+- **THEN** its object has no `meta` property
+
+#### Scenario: Round trip
+- **WHEN** a field from `get-schema` with `meta` is passed to `add-fields`
+- **THEN** Solr receives the same `meta`
+
 ### Requirement: Field types have a class, declared properties, analyzers and class parameters
 A field-type object SHALL have:
 - `name` and `className`.

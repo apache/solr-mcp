@@ -25,13 +25,17 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.request.LukeRequest;
 import org.apache.solr.client.solrj.request.schema.AnalyzerDefinition;
 import org.apache.solr.client.solrj.request.schema.FieldTypeDefinition;
 import org.apache.solr.client.solrj.request.schema.SchemaRequest;
 import org.apache.solr.client.solrj.response.LukeResponse;
+import org.apache.solr.client.solrj.response.schema.SchemaResponse;
 import org.apache.solr.common.luke.FieldFlag;
+import org.apache.solr.common.params.MapSolrParams;
+import org.apache.solr.common.params.SolrParams;
 import org.apache.solr.mcp.server.security.McpAuthorities;
 import org.apache.solr.mcp.server.util.McpResults;
 import org.apache.solr.mcp.server.util.PromptArguments;
@@ -157,6 +161,14 @@ public class SchemaService {
       "Guides the assistant through inspecting an existing Solr schema, choosing appropriate field types, and applying additive schema changes via the Schema API.";
 
   /**
+   * Asks the Schema API for the {@code meta} of the schema and its elements (SOLR-18680, Solr
+   * 10.2+); without it Solr leaves metadata out. Older Solr ignores the parameter. SolrJ 10.1 has
+   * no setter or constant for it.
+   */
+  private static final SolrParams INCLUDE_METADATA =
+      new MapSolrParams(Map.of("includeMetadata", "true"));
+
+  /**
    * The fixed error text of {@code solr://{collection}/schema} for any failure but a missing
    * collection.
    */
@@ -185,6 +197,18 @@ public class SchemaService {
 
   /** Leads the error text of a failed {@code add-field-types}. */
   static final String ADD_FIELD_TYPES_FAILED = "Adding field types failed";
+
+  /**
+   * How Solr before 10.2 refuses a field that has {@code meta}. The word boundary keeps out {@code
+   * metadata}, which is no field property in any version.
+   */
+  private static final Pattern META_REFUSED = Pattern.compile("Invalid field property: meta\\b");
+
+  /** Follows Solr's reason when it refused {@code meta}. */
+  static final String META_REFUSED_HINT =
+      """
+
+      Hint: meta needs Solr 10.2 or later. Nothing was added; send the batch again without meta.""";
 
   /** SolrJ client for communicating with Solr server */
   private final SolrClient solrClient;
@@ -317,18 +341,20 @@ public class SchemaService {
           A property a field does not declare is inherited from its field type; check that \
           type in fieldTypes. \
           Use this before add-fields or add-field-types to see what is already defined. \
+          On Solr 10.2+ the schema, a field or a field type may carry a meta object that \
+          describes it, such as dc:description; read it to learn what a field holds. \
           It does not say which fields hold data or which dynamic fields are in use; to \
           choose fields for search, call list-fields instead. Returns name, version, \
-          uniqueKey (the document id field), fieldTypes, fields, dynamicFields and \
-          copyFields.""",
+          uniqueKey (the document id field), fieldTypes, fields, dynamicFields, \
+          copyFields and, when the schema declares any, meta.""",
       generateOutputSchema = true)
   public CollectionSchema getSchema(String collection) {
-    return CollectionSchema.fromSolr(
+    SchemaResponse response =
         SolrCalls.call(
-                GET_SCHEMA_FAILED,
-                SolrCalls.collectionNotFound(collection),
-                () -> new SchemaRequest().process(solrClient, collection))
-            .getSchemaRepresentation());
+            GET_SCHEMA_FAILED,
+            SolrCalls.collectionNotFound(collection),
+            () -> new SchemaRequest(INCLUDE_METADATA).process(solrClient, collection));
+    return CollectionSchema.fromSolr(response.getSchemaRepresentation(), response.getResponse());
   }
 
   /**
@@ -444,6 +470,9 @@ public class SchemaService {
           optional booleans such as 'stored', 'indexed', 'docValues', 'multiValued', \
           'required' and 'omitNorms', and an optional 'default'. A property left out is \
           inherited from the field type. \
+          On Solr 10.2+ a field may also have a 'meta' object that describes it, such as \
+          {"dc:description":"Release year"}; an older Solr rejects 'meta', and the whole \
+          batch with it. \
           Example: {"name":"platform","type":"string","stored":true,"indexed":true,"docValues":true}. \
           Use 'strings' (not 'string') for multi-valued string fields. \
           Note: this only adds new fields; existing fields cannot be modified. \
@@ -494,6 +523,9 @@ public class SchemaService {
           such as {"className":"solr.WhitespaceAnalyzer"}; it may have its own string \
           'parameters' too. Each component has 'name' (Solr's short name) or 'className', \
           plus its own string 'parameters'. \
+          On Solr 10.2+ a field type may also have a 'meta' object that describes it, such as \
+          {"dc:description":"Case-insensitive exact match"}; an older Solr adds the type \
+          without its 'meta' and reports no error. \
           Common recipes: \
           (1) case-insensitive exact match: className=solr.TextField with analyzer \
           {tokenizer:{className:solr.KeywordTokenizerFactory}, filters:[{className:solr.LowerCaseFilterFactory}]}; \
@@ -550,6 +582,7 @@ public class SchemaService {
     SolrCalls.call(
         operation,
         SolrCalls.collectionNotFound(collection),
+        (statusCode, reason) -> META_REFUSED.matcher(reason).find() ? META_REFUSED_HINT : "",
         () -> new SchemaRequest.MultiUpdate(updates).process(solrClient, collection));
     return new SchemaUpdateResult(collection, names);
   }
