@@ -21,8 +21,10 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.ByteArrayInputStream;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Map;
 import org.apache.solr.client.solrj.response.QueryResponse;
 import org.apache.solr.client.solrj.response.schema.SchemaResponse;
 import org.apache.solr.common.SolrDocument;
@@ -192,7 +194,7 @@ class JsonResponseParserTest {
   }
 
   @Test
-  @DisplayName("decimals outside documents stay Float, which SchemaResponse casts to")
+  @DisplayName("decimals outside documents and schema metadata stay Float")
   void schemaVersionStaysFloat() {
     NamedList<Object> response =
         parse(
@@ -215,5 +217,49 @@ class JsonResponseParserTest {
     schemaResponse.setResponse(response);
 
     assertEquals(1.7f, schemaResponse.getSchemaRepresentation().getVersion());
+  }
+
+  @Test
+  @DisplayName("numbers in schema metadata keep their value at any depth")
+  void metadataNumbersKeepTheirValue() {
+    NamedList<Object> response =
+        parse(
+            """
+				{
+				  "meta": {
+				    "ext:pi": 3.141592653589793,
+				    "ext:beyondFloat": 1.0E300,
+				    "ext:belowFloat": 1.0E-60,
+				    "ext:int": 7,
+				    "ext:long": 1767139200123,
+				    "ext:beyondLong": 92233720368547758080,
+				    "ext:nested": {"list": [2.123456789012, {"deep": 123456789.125}]}
+				  }
+				}
+				""");
+
+    Map<?, ?> meta = assertInstanceOf(Map.class, response.get("meta"));
+    assertEquals(3.141592653589793d, meta.get("ext:pi"));
+    assertEquals(1.0E300d, meta.get("ext:beyondFloat"));
+    assertEquals(1.0E-60d, meta.get("ext:belowFloat"));
+    assertEquals(7, meta.get("ext:int"));
+    assertEquals(1767139200123L, meta.get("ext:long"));
+    assertEquals(new BigInteger("92233720368547758080"), meta.get("ext:beyondLong"));
+    assertEquals(
+        Map.of("list", List.of(2.123456789012d, Map.of("deep", 123456789.125d))),
+        meta.get("ext:nested"));
+  }
+
+  @Test
+  @DisplayName("an object in schema metadata is never a result list")
+  void metadataShapedLikeAResultListStaysAnObject() {
+    NamedList<Object> response =
+        parse(
+            """
+				{"meta": {"ext:v": {"numFound": 5, "docs": [{"x": 1.5}]}}}
+				""");
+
+    Map<?, ?> meta = assertInstanceOf(Map.class, response.get("meta"));
+    assertEquals(Map.of("numFound", 5, "docs", List.of(Map.of("x", 1.5d))), meta.get("ext:v"));
   }
 }

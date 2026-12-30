@@ -18,6 +18,11 @@ package org.apache.solr.mcp.server.schema;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -25,20 +30,19 @@ import org.apache.solr.client.solrj.SolrClient;
 import org.apache.solr.client.solrj.SolrServerException;
 import org.apache.solr.client.solrj.request.CollectionAdminRequest;
 import org.apache.solr.client.solrj.request.SolrQuery;
-import org.apache.solr.client.solrj.request.schema.SchemaRequest;
 import org.apache.solr.client.solrj.response.QueryResponse;
 import org.apache.solr.common.SolrInputDocument;
-import org.apache.solr.common.params.MapSolrParams;
-import org.apache.solr.common.util.NamedList;
 import org.apache.solr.mcp.server.TestcontainersConfiguration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import tools.jackson.core.type.TypeReference;
+import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -56,6 +60,9 @@ class SchemaServiceIntegrationTest {
   @Autowired private SolrClient solrClient;
 
   @Autowired private JsonMapper jsonMapper;
+
+  @Value("${solr.url}")
+  private String solrUrl;
 
   private static final String TEST_COLLECTION = "schema_test_collection";
 
@@ -191,14 +198,12 @@ class SchemaServiceIntegrationTest {
     // a field type its class as className and every other scalar attribute in parameters. Other
     // attributes outside the contract are dropped on purpose and not compared. meta, the schema's
     // descriptions of itself and its elements, is compared whole: on Solr 10.2+ _default ships it
-    // (SOLR-18703), and before that both sides have none.
-    NamedList<Object> raw =
-        solrClient.request(
-            new SchemaRequest(new MapSolrParams(Map.of("includeMetadata", "true"))),
-            TEST_COLLECTION);
+    // (SOLR-18703), and before that both sides have none. Solr's side is read over plain HTTP, so a
+    // value the server's own response parser alters shows up as a difference.
     TypeReference<Map<String, Object>> asMap = new TypeReference<>() {};
     Map<String, Object> solr =
-        jsonMapper.readValue(jsonMapper.writeValueAsString(raw.get("schema")), asMap);
+        jsonMapper.convertValue(
+            solrJson(TEST_COLLECTION + "/schema?includeMetadata=true").get("schema"), asMap);
     Map<String, Object> tool =
         jsonMapper.readValue(
             jsonMapper.writeValueAsString(schemaService.getSchema(TEST_COLLECTION)), asMap);
@@ -226,6 +231,92 @@ class SchemaServiceIntegrationTest {
     }
     assertEquals(solr.get("uniqueKey"), tool.get("uniqueKey"));
     assertEquals(solr.get("meta"), tool.get("meta"), "schema meta");
+  }
+
+  @Test
+  void addFields_metaReadsBackWholeOrIsNotStoredBeforeSolr102() throws Exception {
+    // Numbers a float cannot hold, and an object shaped like a Solr result list.
+    Map<String, Object> meta =
+        Map.of(
+            "dc:description",
+            "Meta contract",
+            "ext:pi",
+            3.141592653589793,
+            "ext:beyondFloat",
+            1.0E300,
+            "ext:nested",
+            Map.of("numFound", 5, "docs", List.of(Map.of("x", 2.123456789012))));
+    List<CollectionSchema.Field> described =
+        fields(Map.of("name", "meta_contract", "type", "string", "meta", meta));
+
+    if (!solrStoresSchemaMetadata()) {
+      assertMetaIsNotStoredBeforeSolr102(described.getFirst());
+      return;
+    }
+
+    schemaService.addFields(TEST_COLLECTION, described);
+
+    JsonNode stored =
+        solrJson(TEST_COLLECTION + "/schema/fields/meta_contract?includeMetadata=true")
+            .at("/field/meta");
+    JsonNode reported =
+        jsonMapper
+            .readTree(
+                jsonMapper.writeValueAsString(
+                    field(schemaService.getSchema(TEST_COLLECTION), "meta_contract")))
+            .get("meta");
+    assertEquals(jsonMapper.readTree(jsonMapper.writeValueAsString(meta)), stored, "sent whole");
+    assertEquals(stored, reported, "read back whole");
+  }
+
+  /**
+   * Solr before 10.2 refuses a field that has {@code meta}, and its whole batch, but adds a field
+   * type without its {@code meta}.
+   */
+  private void assertMetaIsNotStoredBeforeSolr102(CollectionSchema.Field described) {
+    List<CollectionSchema.Field> batch =
+        List.of(fields(Map.of("name", "meta_neighbour", "type", "string")).getFirst(), described);
+    IllegalArgumentException refused =
+        assertThrows(
+            IllegalArgumentException.class, () -> schemaService.addFields(TEST_COLLECTION, batch));
+    assertTrue(refused.getMessage().contains("Invalid field property: meta"), refused::getMessage);
+
+    schemaService.addFieldTypes(
+        TEST_COLLECTION,
+        fieldTypes(
+            Map.of(
+                "name",
+                "meta_type",
+                "className",
+                "solr.StrField",
+                "meta",
+                Map.of("dc:description", "Meta contract"))));
+
+    CollectionSchema schema = schemaService.getSchema(TEST_COLLECTION);
+    assertTrue(
+        schema.fields().stream().noneMatch(field -> field.name().startsWith("meta_")),
+        "no field of the refused batch is added");
+    assertNull(fieldType(schema, "meta_type").meta());
+  }
+
+  /** Whether this Solr has schema metadata (SOLR-18680), which came in 10.2. */
+  private boolean solrStoresSchemaMetadata() throws IOException, InterruptedException {
+    String[] version =
+        solrJson("admin/info/system").at("/lucene/solr-spec-version").asString().split("\\.");
+    int major = Integer.parseInt(version[0]);
+    return major > 10 || (major == 10 && Integer.parseInt(version[1]) >= 2);
+  }
+
+  /** Solr's own JSON for a path below its root, read without SolrJ or the server's parser. */
+  private JsonNode solrJson(String path) throws IOException, InterruptedException {
+    try (HttpClient http = HttpClient.newHttpClient()) {
+      HttpResponse<String> response =
+          http.send(
+              HttpRequest.newBuilder(URI.create(solrUrl + path)).build(),
+              HttpResponse.BodyHandlers.ofString());
+      assertEquals(200, response.statusCode(), response::body);
+      return jsonMapper.readTree(response.body());
+    }
   }
 
   /** Each scalar attribute of a Solr field type that the contract does not name is a parameter. */

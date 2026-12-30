@@ -56,8 +56,12 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>Numbers: integers become {@link Integer} or {@link Long} by size. Decimals in document field
  * values become {@link Double}, so a stored {@code pdouble} keeps its precision. Decimals elsewhere
- * become {@link Float}, matching the JavaBin codec, because SolrJ response classes cast to it
- * ({@code SchemaResponse} reads the schema version as a {@code Float}).
+ * become {@link Float}, matching the JavaBin codec, whose types SolrJ's response classes are
+ * written for.
+ *
+ * <p>The {@code meta} of a schema, field or field type is the schema author's own JSON (SOLR-18674,
+ * Solr 10.2+), so neither rule applies inside it: its numbers keep their value, and an object in it
+ * is never a result list, whatever its keys.
  */
 class JsonResponseParser extends ResponseParser {
 
@@ -66,6 +70,9 @@ class JsonResponseParser extends ResponseParser {
   // responses. SolrJ asserts that getContentTypes() returns the same instance on every call.
   private static final Set<String> CONTENT_TYPES =
       Set.of(MediaType.APPLICATION_JSON_VALUE, MediaType.TEXT_PLAIN_VALUE);
+
+  /** The Schema API's key for schema metadata, whose value is the schema author's own JSON. */
+  private static final String SCHEMA_METADATA = "meta";
 
   private final JsonMapper mapper;
 
@@ -97,7 +104,15 @@ class JsonResponseParser extends ResponseParser {
     SimpleOrderedMap<@Nullable Object> result = new SimpleOrderedMap<>();
     objectNode
         .properties()
-        .forEach(entry -> result.add(entry.getKey(), convertValue(entry.getValue())));
+        .forEach(
+            entry -> {
+              JsonNode value = entry.getValue();
+              result.add(
+                  entry.getKey(),
+                  SCHEMA_METADATA.equals(entry.getKey())
+                      ? convertMetadata(value)
+                      : convertValue(value));
+            });
     return result;
   }
 
@@ -115,6 +130,26 @@ class JsonResponseParser extends ResponseParser {
       return list;
     }
     return node.asText();
+  }
+
+  /**
+   * Schema metadata, at any depth: objects become {@link SimpleOrderedMap}, arrays lists, and
+   * numbers keep the type and value Jackson read.
+   */
+  private @Nullable Object convertMetadata(JsonNode node) {
+    if (node.isNumber()) return node.numberValue();
+    if (node.isObject()) {
+      SimpleOrderedMap<@Nullable Object> result = new SimpleOrderedMap<>();
+      node.properties()
+          .forEach(entry -> result.add(entry.getKey(), convertMetadata(entry.getValue())));
+      return result;
+    }
+    if (node.isArray()) {
+      List<@Nullable Object> list = new ArrayList<>(node.size());
+      node.forEach(element -> list.add(convertMetadata(element)));
+      return list;
+    }
+    return convertValue(node);
   }
 
   /**

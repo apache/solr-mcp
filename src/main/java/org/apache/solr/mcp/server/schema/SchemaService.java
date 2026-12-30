@@ -332,8 +332,8 @@ public class SchemaService {
           describes it, such as dc:description; read it to learn what a field holds. \
           It does not say which fields hold data or which dynamic fields are in use; to \
           choose fields for search, call list-fields instead. Returns name, version, \
-          uniqueKey (the document id field), fieldTypes, fields, dynamicFields and \
-          copyFields.""",
+          uniqueKey (the document id field), fieldTypes, fields, dynamicFields, \
+          copyFields and, when the schema declares any, meta.""",
       generateOutputSchema = true)
   public CollectionSchema getSchema(String collection) {
     SchemaResponse response =
@@ -457,6 +457,9 @@ public class SchemaService {
           optional booleans such as 'stored', 'indexed', 'docValues', 'multiValued', \
           'required' and 'omitNorms', and an optional 'default'. A property left out is \
           inherited from the field type. \
+          On Solr 10.2+ a field may also have a 'meta' object that describes it, such as \
+          {"dc:description":"Release year"}; an older Solr rejects 'meta', and the whole \
+          batch with it. \
           Example: {"name":"platform","type":"string","stored":true,"indexed":true,"docValues":true}. \
           Use 'strings' (not 'string') for multi-valued string fields. \
           Note: this only adds new fields; existing fields cannot be modified. \
@@ -507,6 +510,9 @@ public class SchemaService {
           such as {"className":"solr.WhitespaceAnalyzer"}; it may have its own string \
           'parameters' too. Each component has 'name' (Solr's short name) or 'className', \
           plus its own string 'parameters'. \
+          On Solr 10.2+ a field type may also have a 'meta' object that describes it, such as \
+          {"dc:description":"Case-insensitive exact match"}; an older Solr adds the type \
+          without its 'meta' and reports no error. \
           Common recipes: \
           (1) case-insensitive exact match: className=solr.TextField with analyzer \
           {tokenizer:{className:solr.KeywordTokenizerFactory}, filters:[{className:solr.LowerCaseFilterFactory}]}; \
